@@ -43,6 +43,7 @@ import {
 } from '../constants/File-path-mappings';
 const util = require('util');
 const exec = util.promisify(require('child_process').exec);
+const execFile = util.promisify(require('child_process').execFile);
 
 const fs = require('fs').promises;
 
@@ -161,20 +162,20 @@ const parseTask = (task: string) => {
 };
 
 const getRawTasks = async (notePath: string) => {
-	let tasks: string[] = [];
-	try {
-		const data = await fs.readFile(notePath, 'utf8');
-		tasks = data.split('\n');
-	} catch (e) {
-		console.log('error fetching file', e);
-	}
-	return tasks;
+	const data = await fs.readFile(notePath, 'utf8');
+	return data.split('\n') as string[];
 };
 
-const getTasksFromNote = async (notePath: string) => {
-	const tasks = await getRawTasks(notePath);
-	const taskData = tasks.map((task) => parseTask(task));
-	return taskData;
+const getTasksFromNote = async (notePath: string, allowMissing = false) => {
+	try {
+		const tasks = await getRawTasks(notePath);
+		return tasks.map((task) => parseTask(task));
+	} catch (e) {
+		// A daily note may not exist yet; mutation callers must always fail closed.
+		if (allowMissing && (e as NodeJS.ErrnoException).code === 'ENOENT')
+			return [];
+		throw e;
+	}
 };
 
 const filterTodayTasks = (tasks: Task[]) => {
@@ -409,7 +410,7 @@ export const parseObsidianTasks = async () => {
 	console.log(calendarTasks);
 	moveCalendarTasks();
 	const dailyNotePath = getDailyNotePath();
-	const dailyNoteTasks = await getTasksFromNote(dailyNotePath);
+	const dailyNoteTasks = await getTasksFromNote(dailyNotePath, true);
 	const tasksDailies = filterDailyTasks(dailyNoteTasks);
 	const tasksHabits = filterDailyTasks(dailyNoteTasks, true);
 
@@ -709,17 +710,18 @@ export const prependToNote = async (
 	textLine: string,
 	file: filePathMappingKey,
 ) => {
-	try {
-		console.log({ textLine });
-		const { stdout, stderr } = await exec(
-			`${OBSIDIAN_CLI_PATH} prepend path=${FILE_PATHS[file]} content="${textLine}"`,
-		);
-		console.log('stdout:', stdout);
-		console.log('stderr:', stderr);
-		return [];
-	} catch (e) {
-		console.error(e); // should contain code (exit code) and signal (that caused the termination).
-	}
+	if (typeof textLine !== 'string')
+		throw new TypeError('Note content must be a string');
+	if (!Object.prototype.hasOwnProperty.call(FILE_PATHS, file))
+		throw new Error(`Unsupported note destination: ${file}`);
+	const { stdout, stderr } = await execFile(
+		OBSIDIAN_CLI_PATH,
+		['prepend', `path=${FILE_PATHS[file]}`, `content=${textLine}`],
+		{ shell: false },
+	);
+	console.log('stdout:', stdout);
+	console.log('stderr:', stderr);
+	return [];
 };
 
 export const createScheduledTask = async (
