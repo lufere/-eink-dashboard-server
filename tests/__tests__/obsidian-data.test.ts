@@ -79,6 +79,77 @@ describe('prependToNote', () => {
 	});
 });
 
+describe('exact task completion', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
+	});
+
+	it('completes all exact duplicates on the selected date, leaving longer titles and other dates unchanged', async () => {
+		readFile.mockResolvedValue([
+			'- [ ] #todo Buy milk 📅 2026-11-07',
+			'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
+			'- [ ] #todo Buy milk 📅 2026-11-07',
+			'- [ ] #todo Buy milk 📅 2026-11-08',
+		].join('\n'));
+		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
+		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, [
+			'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
+			'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
+			'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
+			'- [ ] #todo Buy milk 📅 2026-11-08',
+		].join('\n'));
+	});
+
+	it.each(['Buy', 'milk', 'buy milk', 'Buy milk '])('rejects a non-exact title: %s', async (title) => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-07');
+		await expect(completeTask(title, 'tasksToday', '2026-11-07'))
+			.rejects.toThrow('Could not find a task to complete');
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['tasksToday', '#todo', '- [ ]'],
+		['tasksDailies', '#todo #daily #req', '> - [ ]'],
+		['tasksHabits', '#todo #daily', '- [ ]'],
+	])('accepts the exact title fetched from %s, including parsed metadata spacing', async (type, tags, prefix) => {
+		const line = `${prefix} ${tags} Buy #shopping milk 🌞 📅 2026-11-07`;
+		readFile.mockImplementation(async (file) => {
+			if (file === MASTER_TASKLIST_PATH) return type === 'tasksToday' ? line : '';
+			return type === 'tasksToday' ? '' : line;
+		});
+		const data = await parseObsidianTasks();
+		const group = data[type as 'tasksToday' | 'tasksDailies' | 'tasksHabits'];
+		expect(group.tasks).toHaveLength(1);
+		const { title, date } = group.tasks[0];
+		await completeTask(title, type, date);
+		expect(writeFile).toHaveBeenCalledWith(
+			expect.any(String),
+			`${line.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
+		);
+	});
+
+	it('compares calendar messages exactly using the same parser as fetching', async () => {
+		const lines = [
+			'## Day planner',
+			'- [ ] 09:00 - 09:30 Buy milk #cal',
+			'- [ ] 10:00 - 10:30 Buy milk chocolate #cal',
+			'- [ ] 11:00 - 11:30 Buy milk #cal',
+		];
+		readFile.mockImplementation(async (file) =>
+			file === MASTER_TASKLIST_PATH ? '' : lines.join('\n'),
+		);
+		const data = await parseObsidianTasks();
+		expect(data.calendarTasks[0].message).toBe('Buy milk');
+		await completeTask(data.calendarTasks[0].message, 'calendar');
+		expect(writeFile).toHaveBeenCalledWith(expect.any(String), [
+			lines[0],
+			lines[1].replace('- [ ]', '- [x]'),
+			lines[2],
+			lines[3].replace('- [ ]', '- [x]'),
+		].join('\n'));
+	});
+});
+
 describe('task read failures', () => {
 	it.each(['ENOENT', 'EACCES', 'EIO'])('aborts rescheduling after %s without writing', async (code) => {
 		const failure = readError(code);

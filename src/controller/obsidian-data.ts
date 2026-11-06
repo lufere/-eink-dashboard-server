@@ -310,6 +310,20 @@ const getDeepWorkData = async (tasks: Task[]) => {
 	};
 };
 
+const parseCalendarTask = (task: string) => {
+	const message = task.slice(20).replace(HASHTAG_REGEX, '').trim();
+	const tags = Array.from(task.match(HASHTAG_REGEX) ?? []);
+	const start = task.slice(6, 11);
+	const end = task.slice(14, 19);
+	return {
+		message,
+		start,
+		end,
+		id: `${start}#${end}#${message}`,
+		tags,
+	};
+};
+
 const getCalendarTasks = async () => {
 	const dailyNotePath = getDailyNotePath();
 	let tasks: string[] = [];
@@ -323,21 +337,7 @@ const getCalendarTasks = async () => {
 	}
 	const incompleteTasks = tasks.filter((task) => !task.includes('[x]'));
 	return incompleteTasks
-		.map((task) => {
-			const text = task.slice(20);
-			const hashtagRegex = /#[a-z0-9_]+/g;
-			const message = text.replace(hashtagRegex, '').trim();
-			const tags = Array.from(task.match(hashtagRegex) ?? []);
-			const start = task.slice(6, 11);
-			const end = task.slice(14, 19);
-			return {
-				message,
-				start,
-				end,
-				id: `${start}#${end}#${message}`,
-				tags,
-			};
-		})
+		.map(parseCalendarTask)
 		.filter((task) => task.message);
 };
 
@@ -658,10 +658,16 @@ export const completeTask = async (
 	let completedTaskIndex;
 	let newScheduledTask;
 	let newTasks = rawTasks.map((task, index) => {
-		if (
-			task.includes(taskTitle) &&
-			(task.includes(date ?? today) || type === 'calendar')
-		) {
+		const parsedTask = parseTask(task);
+		const title =
+			type === 'calendar'
+				? parseCalendarTask(task).message
+				: parsedTask.title;
+		const matchesDate =
+			type === 'tasksToday'
+				? parsedTask.date === (date ?? today)
+				: task.includes(date ?? today);
+		if (title === taskTitle && (matchesDate || type === 'calendar')) {
 			hasCompletedTask = true;
 			const regex = /🔁\s*(.*?)\s*📅/;
 			const recurs = task.match(regex);
