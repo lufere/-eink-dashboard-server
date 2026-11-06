@@ -1,10 +1,11 @@
-import { Request, Response } from "express";
-import { completeTask, moveExpiredTasks } from "./obsidian-data";
+import { Request, Response } from 'express';
+import { completeTasks, CompletionInput } from './obsidian-data';
+import { requestBatch } from '../utils/request-validation';
 
-export const completeTaskPost = async (req: Request<{}, {title: string, type: string, date: string}>, res: Response) => {
-    const updatedTasks = await completeTask(req.body.title, req.body.type, req.body.date)
-    res.status(200).json({
-        message: 'Succesfully completed task',
-        updatedTasks,
-    })
-}
+export const completeTaskPost = async (req: Request, res: Response) => {
+	const result = await completeTasks(requestBatch<CompletionInput>(req.body));
+	res.status(200).json({
+		message: 'Succesfully completed task',
+		...result,
+	});
+};

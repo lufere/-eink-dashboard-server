@@ -1,0 +1,167 @@
+import express from 'express';
+import { Server } from 'http';
+import { promises as fs } from 'fs';
+import { execFile } from 'child_process';
+import { createScheduledTaskPost } from '../../src/controller/create-scheduled-task';
+import { completeTaskPost } from '../../src/controller/complete-task';
+import { prependNotePost } from '../../src/controller/prepend-note';
+import { expiredTaskPost } from '../../src/controller/expired-task';
+import { createDailyNotePost } from '../../src/controller/create-daily';
+import { errorHandler } from '../../src/utils/http-error';
+import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
+
+jest.mock('fs', () => ({
+	promises: { readFile: jest.fn(), writeFile: jest.fn() },
+}));
+jest.mock('child_process', () => ({ execFile: jest.fn() }));
+jest.mock('../../src/model/quote.model', () => ({
+	getCurrentQuote: jest.fn(),
+}));
+
+let server: Server;
+let base: string;
+const readFile = fs.readFile as jest.Mock;
+const writeFile = fs.writeFile as jest.Mock;
+const runFile = execFile as unknown as jest.Mock;
+
+beforeAll(async () => {
+	const app = express();
+	app.use(express.json());
+	app.post('/create-scheduled-task', createScheduledTaskPost);
+	app.post('/complete-task', completeTaskPost);
+	app.post('/prepend-note', prependNotePost);
+	app.post('/expired-task', expiredTaskPost);
+	app.post('/create-daily', createDailyNotePost);
+	app.use(errorHandler);
+	await new Promise<void>((resolve, reject) => {
+		server = app.listen(0, '127.0.0.1', () => resolve());
+		server.on('error', reject);
+	});
+	base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+
+beforeEach(() => {
+	jest.resetAllMocks();
+	jest.spyOn(console, 'error').mockImplementation(() => {});
+	jest.spyOn(console, 'log').mockImplementation(() => {});
+	writeFile.mockResolvedValue(undefined);
+	runFile.mockImplementation((_file, _args, _options, callback) =>
+		callback(null, { stdout: '', stderr: '' }),
+	);
+});
+
+afterEach(() => jest.restoreAllMocks());
+afterAll(async () => {
+	if (server)
+		await new Promise<void>((resolve, reject) =>
+			server.close((error) => (error ? reject(error) : resolve())),
+		);
+});
+
+const post = (route: string, body: unknown) =>
+	fetch(`${base}${route}`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body),
+	});
+
+it.each([
+	{ task: 'Milk', date: '2026-11-07' },
+	[
+		{ task: 'Milk', date: '2026-11-07' },
+		{ task: 'Bread', date: '2026-11-08' },
+	],
+	{
+		tasks: [
+			{ task: 'Milk', date: '2026-11-07' },
+			{ task: 'Bread', date: '2026-11-08' },
+		],
+	},
+])(
+	'accepts legacy and batch creation and returns actual results: %j',
+	async (body) => {
+		const response = await post('/create-scheduled-task', body);
+		expect(response.status).toBe(200);
+		const result = await response.json();
+		expect(result.changedCount).toBe(
+			Array.isArray(body) || 'tasks' in body ? 2 : 1,
+		);
+		expect(result.updatedTasks).toHaveLength(result.changedCount);
+		expect(runFile).toHaveBeenCalledTimes(1);
+	},
+);
+
+it('accepts a completion batch across master and shopping destinations', async () => {
+	readFile.mockImplementation(async (file) =>
+		file === MASTER_TASKLIST_PATH
+			? '- [ ] #todo Call dentist 📅 2026-11-07'
+			: '- [ ] Milk\n- [ ] Bread',
+	);
+	const response = await post('/complete-task', {
+		tasks: [
+			{ title: 'Call dentist', date: '2026-11-07', type: 'tasksToday' },
+			{ title: 'Milk', type: 'grocery' },
+			{ title: 'Bread', type: 'grocery' },
+		],
+	});
+	expect(response.status).toBe(200);
+	expect((await response.json()).changedCount).toBe(3);
+	expect(readFile).toHaveBeenCalledTimes(2);
+	expect(writeFile).toHaveBeenCalledTimes(2);
+});
+
+it('accepts a note batch and returns every inserted line', async () => {
+	const response = await post('/prepend-note', {
+		notes: [
+			{ file: 'ideas', textLine: ['Idea one', 'Idea two'] },
+			{ file: 'grocery', textLine: '- [ ] Milk', position: 'append' },
+		],
+	});
+	expect(response.status).toBe(200);
+	expect((await response.json()).changedCount).toBe(3);
+});
+
+it('returns a JSON 400 for an unknown type without reading a daily note', async () => {
+	const response = await post('/complete-task', {
+		title: 'Milk',
+		type: 'typo',
+	});
+	expect(response.status).toBe(400);
+	expect((await response.json()).error).toContain('Unsupported task type');
+	expect(readFile).not.toHaveBeenCalled();
+});
+
+it.each(['/create-scheduled-task', '/complete-task', '/prepend-note'])(
+	'rejects empty batches at %s',
+	async (route) => {
+		const response = await post(route, []);
+		expect(response.status).toBe(400);
+		expect(runFile).not.toHaveBeenCalled();
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);
+
+it.each(['/expired-task', '/create-daily'])(
+	'returns a failure status instead of a success message at %s',
+	async (route) => {
+		readFile.mockRejectedValue(
+			Object.assign(new Error('Permission denied'), { code: 'EACCES' }),
+		);
+		const response = await post(route, {});
+		expect(response.status).toBe(500);
+		expect((await response.json()).error).toBe('Permission denied');
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);
+
+it('returns 502 for a CLI failure with exit code zero', async () => {
+	runFile.mockImplementation((_file, _args, _options, callback) =>
+		callback(null, { stdout: 'Error: Vault not found.', stderr: '' }),
+	);
+	const response = await post('/create-scheduled-task', {
+		task: 'Milk',
+		date: '2026-11-07',
+	});
+	expect(response.status).toBe(502);
+	expect((await response.json()).error).toContain('Vault not found');
+});

@@ -36,9 +36,9 @@ workflow.
   communication. [MCP transport documentation](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
   Arrays help when a single request applies several changes using one read/write
-  cycle. Currently `moveTasksForward` accepts an array, and expired-task rollover
-  selects several tasks internally; creation, completion and note prepending
-  accept one item per request. Even a batch request does not exclude a second
+  cycle. Creation, completion, note insertion and rescheduling now accept batches;
+  completion groups changes into one read/write cycle per file, and insertion
+  groups content into one CLI call per destination and position. Even a batch request does not exclude a second
   overlapping request. Possible future solutions include a per-file mutation
   queue and performing edits inside Obsidian through `Vault.process()`. Editing
   in Obsidian or syncing the same file can introduce another writer independently
@@ -48,7 +48,10 @@ workflow.
   synchronous transformation, and saves its returned text as a coordinated
   read/modify/write operation. Obsidian recommends it over separate reads and
   modifications to avoid stale-content overwrites. It runs inside Obsidian, so
-  this standalone Node server would need an Obsidian-side adapter or CLI bridge.
+  this standalone Node server must invoke it through a bridge. The Obsidian CLI
+  `eval` command is such a bridge: it can execute JavaScript using
+  `app.vault.process()` inside the running app. No separate plugin is required
+  just to access that method. [Obsidian CLI documentation](https://obsidian.md/help/cli)
   It is not a transaction across multiple files or a global lock on external
   `fs.writeFile()` calls. [Obsidian Vault API documentation](https://docs.obsidian.md/Plugins/Vault)
 
@@ -58,3 +61,9 @@ workflow.
   use. A public release could distinguish `dueDate` (`📅`), `scheduledDate`
   (`⏳`) and possibly `startDate` (`🛫`) in parsing, creation, filtering and
   rescheduling, with explicit documentation of which date each operation edits.
+
+- **Completion of undated regular tasks.** The personal frontend only permits
+  completion once a regular task has a due date, so general undated-task
+  completion is outside the current scope. A public release could support it
+  explicitly without relying on that frontend rule. Shopping-list items are an
+  intentional exception: `grocery`/`shopping` completion supports undated items.

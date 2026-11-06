@@ -1,13 +1,23 @@
 import { exec, execFile } from 'child_process';
 import { promises as fs } from 'fs';
-import { MASTER_TASKLIST_PATH, OBSIDIAN_CLI_PATH } from '../../src/constants/constants';
+import {
+	MASTER_TASKLIST_PATH,
+	OBSIDIAN_CLI_PATH,
+	OBSIDIAN_VAULT,
+} from '../../src/constants/constants';
 import { filePathMappingKey } from '../../src/constants/File-path-mappings';
 import {
 	completeTask,
+	completeTasks,
+	createScheduledTasks,
+	createDailyNote,
+	addNewNFCTask,
+	getDailyNotePath,
 	moveExpiredTasks,
 	moveTasksForward,
 	parseObsidianTasks,
 	prependToNote,
+	prependToNotes,
 } from '../../src/controller/obsidian-data';
 
 jest.mock('fs', () => ({
@@ -46,8 +56,13 @@ describe('prependToNote', () => {
 		await prependToNote(content, 'ideas');
 		expect(runFile).toHaveBeenCalledWith(
 			OBSIDIAN_CLI_PATH,
-			['prepend', 'path=Ideas.md', `content=${content}`],
-			{ shell: false },
+			[
+				`vault=${OBSIDIAN_VAULT}`,
+				'prepend',
+				'path=Ideas.md',
+				`content=${content}`,
+			],
+			{ shell: false, timeout: 30000 },
 			expect.any(Function),
 		);
 		expect(exec).not.toHaveBeenCalled();
@@ -56,26 +71,39 @@ describe('prependToNote', () => {
 	it('uses the allowed shopping destination', async () => {
 		await prependToNote('- [ ] Milk', 'grocery');
 		expect(runFile.mock.calls[0][1]).toEqual([
-			'prepend', 'path=Shopping/Super.md', 'content=- [ ] Milk',
+			`vault=${OBSIDIAN_VAULT}`,
+			'prepend',
+			'path=Shopping/Super.md',
+			'content=- [ ] Milk',
 		]);
 	});
 
-	it.each(['unknown', '__proto__', 'constructor'])('rejects destination %s', async (file) => {
-		await expect(prependToNote('Text', file as filePathMappingKey))
-			.rejects.toThrow('Unsupported note destination');
-		expect(runFile).not.toHaveBeenCalled();
-	});
+	it.each(['unknown', '__proto__', 'constructor'])(
+		'rejects destination %s',
+		async (file) => {
+			await expect(
+				prependToNote('Text', file as filePathMappingKey),
+			).rejects.toThrow('Unsupported note destination');
+			expect(runFile).not.toHaveBeenCalled();
+		},
+	);
 
 	it('rejects non-string content before running the CLI', async () => {
-		await expect(prependToNote(undefined as unknown as string, 'ideas'))
-			.rejects.toThrow('Note content must be a string');
+		await expect(
+			prependToNote(undefined as unknown as string, 'ideas'),
+		).rejects.toThrow('Note content must be a non-empty string');
 		expect(runFile).not.toHaveBeenCalled();
 	});
 
 	it('propagates CLI failures instead of reporting success', async () => {
 		const failure = new Error('CLI unavailable');
-		runFile.mockImplementation((_file, _args, _options, callback) => callback(failure));
-		await expect(prependToNote('Text', 'ideas')).rejects.toBe(failure);
+		runFile.mockImplementation((_file, _args, _options, callback) =>
+			callback(failure),
+		);
+		await expect(prependToNote('Text', 'ideas')).rejects.toMatchObject({
+			status: 502,
+			message: expect.stringContaining('CLI unavailable'),
+		});
 	});
 });
 
@@ -85,48 +113,62 @@ describe('exact task completion', () => {
 	});
 
 	it('completes all exact duplicates on the selected date, leaving longer titles and other dates unchanged', async () => {
-		readFile.mockResolvedValue([
-			'- [ ] #todo Buy milk 📅 2026-11-07',
-			'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
-			'- [ ] #todo Buy milk 📅 2026-11-07',
-			'- [ ] #todo Buy milk 📅 2026-11-08',
-		].join('\n'));
+		readFile.mockResolvedValue(
+			[
+				'- [ ] #todo Buy milk 📅 2026-11-07',
+				'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
+				'- [ ] #todo Buy milk 📅 2026-11-07',
+				'- [ ] #todo Buy milk 📅 2026-11-08',
+			].join('\n'),
+		);
 		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
-		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, [
-			'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
-			'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
-			'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
-			'- [ ] #todo Buy milk 📅 2026-11-08',
-		].join('\n'));
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			[
+				'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
+				'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
+				'- [x] #todo Buy milk 📅 2026-11-07 ✅ 2026-11-07',
+				'- [ ] #todo Buy milk 📅 2026-11-08',
+			].join('\n'),
+		);
 	});
 
-	it.each(['Buy', 'milk', 'buy milk', 'Buy milk '])('rejects a non-exact title: %s', async (title) => {
-		readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-07');
-		await expect(completeTask(title, 'tasksToday', '2026-11-07'))
-			.rejects.toThrow('Could not find a task to complete');
-		expect(writeFile).not.toHaveBeenCalled();
-	});
+	it.each(['Buy', 'milk', 'buy milk', 'Buy milk '])(
+		'rejects a non-exact title: %s',
+		async (title) => {
+			readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-07');
+			await expect(
+				completeTask(title, 'tasksToday', '2026-11-07'),
+			).rejects.toThrow('Could not find a task to complete');
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
 		['tasksToday', '#todo', '- [ ]'],
 		['tasksDailies', '#todo #daily #req', '> - [ ]'],
 		['tasksHabits', '#todo #daily', '- [ ]'],
-	])('accepts the exact title fetched from %s, including parsed metadata spacing', async (type, tags, prefix) => {
-		const line = `${prefix} ${tags} Buy #shopping milk 🌞 📅 2026-11-07`;
-		readFile.mockImplementation(async (file) => {
-			if (file === MASTER_TASKLIST_PATH) return type === 'tasksToday' ? line : '';
-			return type === 'tasksToday' ? '' : line;
-		});
-		const data = await parseObsidianTasks();
-		const group = data[type as 'tasksToday' | 'tasksDailies' | 'tasksHabits'];
-		expect(group.tasks).toHaveLength(1);
-		const { title, date } = group.tasks[0];
-		await completeTask(title, type, date);
-		expect(writeFile).toHaveBeenCalledWith(
-			expect.any(String),
-			`${line.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
-		);
-	});
+	])(
+		'accepts the exact title fetched from %s, including parsed metadata spacing',
+		async (type, tags, prefix) => {
+			const line = `${prefix} ${tags} Buy #shopping milk 🌞 📅 2026-11-07`;
+			readFile.mockImplementation(async (file) => {
+				if (file === MASTER_TASKLIST_PATH)
+					return type === 'tasksToday' ? line : '';
+				return type === 'tasksToday' ? '' : line;
+			});
+			const data = await parseObsidianTasks();
+			const group =
+				data[type as 'tasksToday' | 'tasksDailies' | 'tasksHabits'];
+			expect(group.tasks).toHaveLength(1);
+			const { title, date } = group.tasks[0];
+			await completeTask(title, type, date);
+			expect(writeFile).toHaveBeenCalledWith(
+				expect.any(String),
+				`${line.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
+			);
+		},
+	);
 
 	it('compares calendar messages exactly using the same parser as fetching', async () => {
 		const lines = [
@@ -141,12 +183,15 @@ describe('exact task completion', () => {
 		const data = await parseObsidianTasks();
 		expect(data.calendarTasks[0].message).toBe('Buy milk');
 		await completeTask(data.calendarTasks[0].message, 'calendar');
-		expect(writeFile).toHaveBeenCalledWith(expect.any(String), [
-			lines[0],
-			lines[1].replace('- [ ]', '- [x]'),
-			lines[2],
-			lines[3].replace('- [ ]', '- [x]'),
-		].join('\n'));
+		expect(writeFile).toHaveBeenCalledWith(
+			expect.any(String),
+			[
+				lines[0],
+				lines[1].replace('- [ ]', '- [x]'),
+				lines[2],
+				lines[3].replace('- [ ]', '- [x]'),
+			].join('\n'),
+		);
 	});
 });
 
@@ -155,27 +200,39 @@ describe('recurring task completion', () => {
 		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
 	});
 
-	it.each([0, 1])('creates the next occurrence when the task is at index %i', async (index) => {
-		const task = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
-		const lines = index === 0 ? [task, 'Unrelated text'] : ['# Tasks', task];
-		readFile.mockResolvedValue(lines.join('\n'));
-		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
-		const expected = [...lines];
-		expected.splice(index, 1,
-			'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14',
-			`${task.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
-		);
-		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, expected.join('\n'));
-	});
+	it.each([0, 1])(
+		'creates the next occurrence when the task is at index %i',
+		async (index) => {
+			const task = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
+			const lines =
+				index === 0 ? [task, 'Unrelated text'] : ['# Tasks', task];
+			readFile.mockResolvedValue(lines.join('\n'));
+			await completeTask('Buy milk', 'tasksToday', '2026-11-07');
+			const expected = [...lines];
+			expected.splice(
+				index,
+				1,
+				'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14',
+				`${task.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
+			);
+			expect(writeFile).toHaveBeenCalledWith(
+				MASTER_TASKLIST_PATH,
+				expected.join('\n'),
+			);
+		},
+	);
 
 	it('does not duplicate completion or recurrence when the same request is retried', async () => {
 		let note = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
 		readFile.mockImplementation(async () => note);
-		writeFile.mockImplementation(async (_path, content) => { note = content; });
+		writeFile.mockImplementation(async (_path, content) => {
+			note = content;
+		});
 		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
 		const completedNote = note;
-		await expect(completeTask('Buy milk', 'tasksToday', '2026-11-07'))
-			.rejects.toThrow('Could not find a task to complete');
+		await expect(
+			completeTask('Buy milk', 'tasksToday', '2026-11-07'),
+		).rejects.toThrow('Could not find a task to complete');
 		expect(note).toBe(completedNote);
 		expect(writeFile).toHaveBeenCalledTimes(1);
 	});
@@ -193,34 +250,50 @@ describe('rescheduling without a due date', () => {
 	])('preserves the entire undated line: %s', async (undated) => {
 		const lines = [undated, '- [ ] #todo Other task 📅 2026-11-07'];
 		readFile.mockResolvedValue(lines.join('\n'));
-		await moveTasksForward([{ text: 'Buy milk', date: '' }], 1);
-		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, lines.join('\n'));
+		const result = await moveTasksForward(
+			[{ text: 'Buy milk', date: '' }],
+			1,
+		);
+		expect(result.changedCount).toBe(0);
+		expect(writeFile).not.toHaveBeenCalled();
 	});
 
 	it('reschedules dated tasks in a mixed request while preserving undated tasks', async () => {
-		readFile.mockResolvedValue([
-			'- [ ] #todo Buy milk',
-			'- [ ] #todo Buy bread 📅  2026-11-07',
-		].join('\n'));
-		await moveTasksForward([
-			{ text: 'Buy milk', date: '' },
-			{ text: 'Buy bread', date: '2026-11-07' },
-		], 1);
-		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, [
-			'- [ ] #todo Buy milk',
-			'- [ ] #todo Buy bread 📅  2026-11-08',
-		].join('\n'));
+		readFile.mockResolvedValue(
+			[
+				'- [ ] #todo Buy milk',
+				'- [ ] #todo Buy bread 📅  2026-11-07',
+			].join('\n'),
+		);
+		await moveTasksForward(
+			[
+				{ text: 'Buy milk', date: '' },
+				{ text: 'Buy bread', date: '2026-11-07' },
+			],
+			1,
+		);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			[
+				'- [ ] #todo Buy milk',
+				'- [ ] #todo Buy bread 📅  2026-11-08',
+			].join('\n'),
+		);
 	});
 });
 
 describe('task read failures', () => {
-	it.each(['ENOENT', 'EACCES', 'EIO'])('aborts rescheduling after %s without writing', async (code) => {
-		const failure = readError(code);
-		readFile.mockRejectedValue(failure);
-		await expect(moveTasksForward([{ text: 'Task', date: '2026-11-06' }], 1))
-			.rejects.toBe(failure);
-		expect(writeFile).not.toHaveBeenCalled();
-	});
+	it.each(['ENOENT', 'EACCES', 'EIO'])(
+		'aborts rescheduling after %s without writing',
+		async (code) => {
+			const failure = readError(code);
+			readFile.mockRejectedValue(failure);
+			await expect(
+				moveTasksForward([{ text: 'Task', date: '2026-11-06' }], 1),
+			).rejects.toBe(failure);
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
 
 	it('aborts expired-task rollover when the initial read fails', async () => {
 		const failure = readError('EACCES');
@@ -231,7 +304,8 @@ describe('task read failures', () => {
 
 	it('aborts rollover if the second read fails after tasks were selected', async () => {
 		const failure = readError('EIO');
-		readFile.mockResolvedValueOnce('- [ ] #todo Task 📅 2000-01-01')
+		readFile
+			.mockResolvedValueOnce('- [ ] #todo Task 📅 2000-01-01')
 			.mockRejectedValueOnce(failure);
 		await expect(moveExpiredTasks()).rejects.toBe(failure);
 		expect(readFile).toHaveBeenCalledTimes(2);
@@ -241,14 +315,17 @@ describe('task read failures', () => {
 	it('propagates completion read errors without writing', async () => {
 		const failure = readError('EIO');
 		readFile.mockRejectedValue(failure);
-		await expect(completeTask('Task', 'tasksToday', '2026-11-06'))
-			.rejects.toBe(failure);
+		await expect(
+			completeTask('Task', 'tasksToday', '2026-11-06'),
+		).rejects.toBe(failure);
 		expect(writeFile).not.toHaveBeenCalled();
 	});
 
 	it('still reschedules a readable task and preserves unrelated lines', async () => {
 		jest.useFakeTimers().setSystemTime(new Date('2026-11-06T12:00:00'));
-		readFile.mockResolvedValue('# Tasks\n- [ ] #todo Task 📅 2026-11-06\nUnrelated text');
+		readFile.mockResolvedValue(
+			'# Tasks\n- [ ] #todo Task 📅 2026-11-06\nUnrelated text',
+		);
 		await moveTasksForward([{ text: 'Task', date: '2026-11-06' }], 1);
 		expect(writeFile).toHaveBeenCalledWith(
 			MASTER_TASKLIST_PATH,
@@ -259,7 +336,8 @@ describe('task read failures', () => {
 	it('allows an absent daily note when reading the dashboard', async () => {
 		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
 		readFile.mockImplementation(async (file) => {
-			if (file === MASTER_TASKLIST_PATH) return '- [ ] #todo Task 📅 2026-11-07';
+			if (file === MASTER_TASKLIST_PATH)
+				return '- [ ] #todo Task 📅 2026-11-07';
 			throw readError('ENOENT');
 		});
 		const data = await parseObsidianTasks();
@@ -273,5 +351,275 @@ describe('task read failures', () => {
 		readFile.mockRejectedValue(failure);
 		await expect(parseObsidianTasks()).rejects.toBe(failure);
 		expect(writeFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('batch mutations and error reporting', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
+	});
+
+	it('creates several tasks in one CLI prepend, in input order, with validated tags', async () => {
+		const result = await createScheduledTasks([
+			{
+				task: 'Buy milk',
+				date: '2026-11-07',
+				tags: ['#TODO', 'Casa/compras', 'salud-física'],
+			},
+			{ task: 'Buy bread', date: '2026-11-08' },
+		]);
+		expect(result.changedCount).toBe(2);
+		expect(runFile).toHaveBeenCalledTimes(1);
+		expect(runFile.mock.calls[0][1]).toEqual([
+			`vault=${OBSIDIAN_VAULT}`,
+			'prepend',
+			'path=Master Task List.md',
+			'content=- [ ] #todo Buy milk #casa/compras #salud-física 📅 2026-11-07\n- [ ] #todo Buy bread 📅 2026-11-08',
+		]);
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it('validates all creation entries before inserting anything', async () => {
+		await expect(
+			createScheduledTasks([
+				{ task: 'Valid task', date: '2026-11-07' },
+				{ task: 'Invalid date', date: '2026-02-30' },
+			]),
+		).rejects.toMatchObject({ status: 400 });
+		expect(runFile).not.toHaveBeenCalled();
+	});
+
+	it('surfaces CLI errors even if the process exits successfully', async () => {
+		runFile.mockImplementation((_file, _args, _options, callback) =>
+			callback(null, { stdout: 'Error: File not found.\n', stderr: '' }),
+		);
+		await expect(
+			createScheduledTasks([{ task: 'Buy milk', date: '2026-11-07' }]),
+		).rejects.toMatchObject({
+			status: 502,
+			message: expect.stringContaining('File not found'),
+		});
+	});
+
+	it('groups note arrays by destination, supports append, and preserves item order', async () => {
+		const result = await prependToNotes([
+			{ file: 'ideas', textLine: ['First idea', 'Second idea'] },
+			{ file: 'ideas', textLine: 'Third idea' },
+			{
+				file: 'grocery',
+				textLine: ['- [ ] Milk', '- [ ] Bread'],
+				position: 'append',
+			},
+		]);
+		expect(result.changedCount).toBe(5);
+		expect(runFile).toHaveBeenCalledTimes(2);
+		expect(runFile.mock.calls[0][1]).toContain(
+			'content=First idea\nSecond idea\nThird idea',
+		);
+		expect(runFile.mock.calls[1][1]).toEqual([
+			`vault=${OBSIDIAN_VAULT}`,
+			'append',
+			'path=Shopping/Super.md',
+			'content=- [ ] Milk\n- [ ] Bread',
+		]);
+	});
+
+	it('reports earlier groups if a later note destination fails', async () => {
+		runFile
+			.mockImplementationOnce((_file, _args, _options, callback) =>
+				callback(null, { stdout: '', stderr: '' }),
+			)
+			.mockImplementationOnce((_file, _args, _options, callback) =>
+				callback(new Error('Disconnected')),
+			);
+		await expect(
+			prependToNotes([
+				{ file: 'ideas', textLine: 'Idea' },
+				{ file: 'grocery', textLine: 'Milk' },
+			]),
+		).rejects.toMatchObject({
+			status: 502,
+			details: {
+				completedGroups: ['ideas:prepend'],
+				failedGroup: 'grocery:prepend',
+			},
+		});
+	});
+
+	it('completes different tasks and duplicate recurring tasks with one read/write per file', async () => {
+		readFile.mockResolvedValue(
+			[
+				'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07',
+				'* [ ] #todo Buy bread 📅 2026-11-07',
+				'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07',
+			].join('\n'),
+		);
+		const result = await completeTasks([
+			{ title: 'Buy milk', type: 'tasksToday', date: '2026-11-07' },
+			{ title: 'Buy bread', type: 'tasksToday', date: '2026-11-07' },
+		]);
+		expect(result.changedCount).toBe(3);
+		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(writeFile).toHaveBeenCalledTimes(1);
+		const content = writeFile.mock.calls[0][1] as string;
+		expect((content.match(/📅 2026-11-14/g) ?? []).length).toBe(2);
+		expect((content.match(/✅ 2026-11-07/g) ?? []).length).toBe(3);
+		expect(content).toContain('* [x] #todo Buy bread');
+	});
+
+	it('does not write any destination if another completion selection is missing', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-07');
+		await expect(
+			completeTasks([
+				{ title: 'Buy milk', type: 'tasksToday', date: '2026-11-07' },
+				{ title: 'Missing', type: 'grocery' },
+			]),
+		).rejects.toMatchObject({ status: 404 });
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it('rejects unknown completion types before reading or writing', async () => {
+		await expect(
+			completeTask('Buy milk', 'unexpected', '2026-11-07'),
+		).rejects.toMatchObject({ status: 400 });
+		expect(readFile).not.toHaveBeenCalled();
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it('supports shopping completion without changing similar titles or checked items', async () => {
+		readFile.mockResolvedValue(
+			'- [ ] Milk\n* [ ] Milk chocolate\n> + [ ] Bread\n- [X] Eggs',
+		);
+		const result = await completeTasks([
+			{ title: 'Milk', type: 'grocery' },
+			{ title: 'Bread', type: 'shopping' },
+		]);
+		expect(result.changedCount).toBe(2);
+		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(writeFile).toHaveBeenCalledWith(
+			expect.stringContaining('Shopping/Super.md'),
+			'- [x] Milk ✅ 2026-11-07\n* [ ] Milk chocolate\n> + [x] Bread ✅ 2026-11-07\n- [X] Eggs',
+		);
+	});
+
+	it('reports file-write failure and partial progress instead of returning success', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-07');
+		writeFile.mockRejectedValue(new Error('Disk full'));
+		await expect(
+			completeTask('Buy milk', 'tasksToday', '2026-11-07'),
+		).rejects.toMatchObject({
+			status: 500,
+			details: { completedFiles: [], failedFile: MASTER_TASKLIST_PATH },
+		});
+	});
+
+	it('reschedules exact fetched titles and dates, excluding prose, examples and completed tasks', async () => {
+		readFile.mockResolvedValue(
+			[
+				'- [ ] #TODO Buy #casa milk 📅 2026-11-07',
+				'- [ ] #todo Buy milk chocolate 📅 2026-11-07',
+				'- [ ] #todo Buy milk 📅 2026-11-08',
+				'- [X] #todo Buy milk 📅 2026-11-07',
+				'```',
+				'- [ ] #todo Buy milk 📅 2026-11-07',
+				'```',
+			].join('\n'),
+		);
+		const result = await moveTasksForward(
+			[{ text: 'Buy milk', date: '2026-11-07' }],
+			2,
+		);
+		expect(result.changedCount).toBe(1);
+		const content = writeFile.mock.calls[0][1] as string;
+		expect(content.split('\n')[0]).toBe(
+			'- [ ] #TODO Buy #casa milk 📅 2026-11-09',
+		);
+		expect(content.split('\n')[1]).toContain('2026-11-07');
+		expect(content.split('\n')[3]).toContain('2026-11-07');
+		expect(content.split('\n')[5]).toContain('2026-11-07');
+	});
+
+	it('returns finite progress and counts completion from status and done date', async () => {
+		readFile.mockImplementation(async (file) =>
+			file === MASTER_TASKLIST_PATH
+				? [
+						'- [x] #todo Done yesterday 📅 2026-11-07 ✅ 2026-11-06',
+						'- [ ] #todo Pending 📅 2026-11-07',
+						'- [x] #todo Finished overdue 📅 2026-11-06 ✅ 2026-11-07',
+						'Prose #todo 📅 2026-11-07',
+					].join('\n')
+				: '',
+		);
+		const result = await parseObsidianTasks();
+		expect(result.tasksToday).toMatchObject({
+			progress: 50,
+			completedCount: 1,
+		});
+		expect(result.tasksToday.tasks.map((task) => task.title)).toEqual([
+			'Pending',
+		]);
+		expect(result.tasksDailies.progress).toBe(0);
+		expect(result.tasksHabits.progress).toBe(0);
+	});
+});
+
+describe('01:00 local task-day boundary', () => {
+	it.each([
+		['2026-11-08T00:00:00', '2026-11-07'],
+		['2026-11-08T00:59:59', '2026-11-07'],
+		['2026-11-08T01:00:00', '2026-11-08'],
+	])(
+		'uses one task day for daily paths, dashboard, NFC, completion and rescheduling at %s',
+		async (now, date) => {
+			jest.useFakeTimers().setSystemTime(new Date(now));
+			expect(getDailyNotePath()).toContain(`${date}.md`);
+			readFile.mockImplementation(async (file) =>
+				file === MASTER_TASKLIST_PATH
+					? `- [ ] #todo Buy milk 📅 ${date}`
+					: '',
+			);
+			const data = await parseObsidianTasks();
+			expect(data.tasksToday.tasks).toHaveLength(1);
+			await addNewNFCTask('dishes');
+			expect(runFile.mock.calls[0][1].at(-1)).toContain(`📅 ${date}`);
+			await completeTask('Buy milk', 'tasksToday');
+			expect(writeFile.mock.calls[0][1]).toContain(`✅ ${date}`);
+			const moved = await moveTasksForward(
+				[{ text: 'Buy milk', date }],
+				0,
+			);
+			expect(moved.changedCount).toBe(0);
+		},
+	);
+
+	it('propagates daily-note read failures instead of creating a replacement', async () => {
+		readFile.mockRejectedValue(readError('EACCES'));
+		await expect(createDailyNote()).rejects.toMatchObject({
+			code: 'EACCES',
+		});
+		expect(runFile).not.toHaveBeenCalled();
+	});
+
+	it('creates a daily note using the configured Obsidian template', async () => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-08T12:00:00'));
+		readFile
+			.mockRejectedValueOnce(readError('ENOENT'))
+			.mockResolvedValueOnce(
+				JSON.stringify({ template: 'Templates/Daily_ES' }),
+			);
+		const result = await createDailyNote();
+		expect(result).toEqual({
+			created: true,
+			path: 'Daily Notes/2026/Nov/2026-11-08.md',
+		});
+		expect(runFile).toHaveBeenCalledTimes(1);
+		expect(runFile.mock.calls[0][1]).toEqual([
+			`vault=${OBSIDIAN_VAULT}`,
+			'create',
+			'path=Daily Notes/2026/Nov/2026-11-08.md',
+			'open',
+			'template=Templates/Daily_ES',
+		]);
+		expect(readFile).toHaveBeenCalledTimes(2);
 	});
 });

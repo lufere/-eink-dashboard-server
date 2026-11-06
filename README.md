@@ -4,6 +4,10 @@ Install dependencies with `npm install`, then run `npm start` to serve on port 3
 The server runs its TypeScript entry point directly so its existing asset and data
 paths continue to work. Keep development dependencies installed for `ts-node`.
 
+See [task and note API](docs/task-api.md) for single-item and batch request formats,
+and [deferred improvements](docs/deferred-public-release-improvements.md) for
+features outside the personal-use scope.
+
 ## Automatic startup on macOS
 
 Run `npm run service:install` from this checkout. This installs a per-user

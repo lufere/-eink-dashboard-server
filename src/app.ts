@@ -14,6 +14,7 @@ import { createDailyNotePost } from './controller/create-daily';
 import { createScheduledTaskPost } from './controller/create-scheduled-task';
 import { moveTaskForwardPost } from './controller/move-task-forward';
 import { prependNotePost } from './controller/prepend-note';
+import { errorHandler } from './utils/http-error';
 
 var cors = require('cors');
 const cron = require('node-cron');
@@ -52,9 +53,12 @@ app.post('/move-task-forward', moveTaskForwardPost);
 
 app.post('/prepend-note', prependNotePost);
 
-app.listen('3000', () => {
-	console.log(`Server running at http://localhost:${3000}`);
-});
+app.use(errorHandler);
+
+if (require.main === module)
+	app.listen('3000', () => {
+		console.log(`Server running at http://localhost:${3000}`);
+	});
 
 // cron.schedule('* * * * *', screenshotJob);
 

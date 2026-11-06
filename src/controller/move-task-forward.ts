@@ -13,10 +13,10 @@ export const moveTaskForwardPost = async (
 	>,
 	res: Response,
 ) => {
-	const { tasks, daysFromToday } = req.body;
-	const updatedTasks = await moveTasksForward(tasks, daysFromToday);
+	const { tasks, daysFromToday } = req.body ?? {};
+	const result = await moveTasksForward(tasks, daysFromToday);
 	res.status(200).json({
 		message: 'Succesfully moved task',
-		updatedTasks,
+		...result,
 	});
 };
