@@ -150,6 +150,69 @@ describe('exact task completion', () => {
 	});
 });
 
+describe('recurring task completion', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
+	});
+
+	it.each([0, 1])('creates the next occurrence when the task is at index %i', async (index) => {
+		const task = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
+		const lines = index === 0 ? [task, 'Unrelated text'] : ['# Tasks', task];
+		readFile.mockResolvedValue(lines.join('\n'));
+		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
+		const expected = [...lines];
+		expected.splice(index, 1,
+			'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14',
+			`${task.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
+		);
+		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, expected.join('\n'));
+	});
+
+	it('does not duplicate completion or recurrence when the same request is retried', async () => {
+		let note = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
+		readFile.mockImplementation(async () => note);
+		writeFile.mockImplementation(async (_path, content) => { note = content; });
+		await completeTask('Buy milk', 'tasksToday', '2026-11-07');
+		const completedNote = note;
+		await expect(completeTask('Buy milk', 'tasksToday', '2026-11-07'))
+			.rejects.toThrow('Could not find a task to complete');
+		expect(note).toBe(completedNote);
+		expect(writeFile).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('rescheduling without a due date', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T12:00:00'));
+	});
+
+	it.each([
+		'- [ ] #todo Buy milk',
+		'- [ ] #todo Buy milk 📅 someday',
+		'- [ ] #todo Buy milk ⏳ 2026-11-07',
+	])('preserves the entire undated line: %s', async (undated) => {
+		const lines = [undated, '- [ ] #todo Other task 📅 2026-11-07'];
+		readFile.mockResolvedValue(lines.join('\n'));
+		await moveTasksForward([{ text: 'Buy milk', date: '' }], 1);
+		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, lines.join('\n'));
+	});
+
+	it('reschedules dated tasks in a mixed request while preserving undated tasks', async () => {
+		readFile.mockResolvedValue([
+			'- [ ] #todo Buy milk',
+			'- [ ] #todo Buy bread 📅  2026-11-07',
+		].join('\n'));
+		await moveTasksForward([
+			{ text: 'Buy milk', date: '' },
+			{ text: 'Buy bread', date: '2026-11-07' },
+		], 1);
+		expect(writeFile).toHaveBeenCalledWith(MASTER_TASKLIST_PATH, [
+			'- [ ] #todo Buy milk',
+			'- [ ] #todo Buy bread 📅  2026-11-08',
+		].join('\n'));
+	});
+});
+
 describe('task read failures', () => {
 	it.each(['ENOENT', 'EACCES', 'EIO'])('aborts rescheduling after %s without writing', async (code) => {
 		const failure = readError(code);

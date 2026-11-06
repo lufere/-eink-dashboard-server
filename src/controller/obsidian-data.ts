@@ -479,17 +479,13 @@ export const moveTasksForward = async (
 			(t) => task.includes(t.text) && task.includes(t.date),
 		);
 		if (!shouldUpdateTask) return task;
-		const dateIndex = task.indexOf('📅 ');
-		if (!dateIndex) return task;
-		const dateStart = dateIndex + 3;
-		const dateEnd = dateStart + 10; // length of YYYY-MM-DD
+		const dueDate = task.match(DATE_REGEX);
+		if (!dueDate) return task;
 		const newDate = format(
 			addDays(new Date(), daysFromToday),
 			'yyyy-MM-dd',
 		);
-		const newTask =
-			task.slice(0, dateStart) + newDate + task.slice(dateEnd);
-		return newTask;
+		return task.replace(DATE_REGEX, dueDate[0].replace(dueDate[1], newDate));
 	});
 	const newList = newTasks.join('\n');
 	await fs.writeFile(notePath, newList);
@@ -688,7 +684,7 @@ export const completeTask = async (
 	});
 	console.log({ completedTaskIndex });
 	console.log({ newScheduledTask });
-	if (newScheduledTask && completedTaskIndex) {
+	if (newScheduledTask && completedTaskIndex !== undefined) {
 		newTasks = [
 			...newTasks.slice(0, completedTaskIndex),
 			newScheduledTask,
