@@ -31,6 +31,7 @@ export const convertImage = async (req: any, res: Response) => {
 	  console.log('Starting conversion')
 	  imagemagickCli
 		.exec(`magick ${inputPath} -resize 800x480! -remap ./src/controller/palette.png -dither FloydSteinberg -colors 4 gif:- | magick gif:- -depth 4 -define bmp:format=BMP3 BMP3:${outputPath}`)
+		//.exec(`magick ${inputPath} -resize 800x480! -dither FloydSteinberg -colors 1 gif:- | magick gif:- -depth 1 -define bmp:format=BMP3 BMP3:${outputPath}`)
 		// .exec(`cat ${inputPath} | convert png:- -resize 800x480! -dither FloydSteinberg -remap ./src/controller/palette.png -type Palette -depth 4 -define bmp:format=BMP3 bmp:- > ${outputPath}`)
 		.then(({ stdout, _stderr }: any) => {
 			console.log(`Output: ${stdout}`);

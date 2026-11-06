@@ -7,7 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { updateUUID } from '../model/UUID.model';
 
 export const getScreenshot = async (req: Request, res: Response) => {
-	const baseUrl = 'http://192.168.1.12:5173/';
+	const baseUrl = 'http://192.168.1.77:5173/';
 	try {
 		const screenshot = await takeScreenshot(baseUrl);
 		await storeScreenshot(screenshot);
@@ -66,6 +66,8 @@ export const convertImage = async () => {
 		imagemagickCli
 			.exec(
 				`magick ${inputPath} -resize 800x480! -remap ./src/controller/palette.png -dither FloydSteinberg -colors 4 gif:- | magick gif:- -depth 4 -define bmp:format=BMP3 BMP3:${outputPath}`,
+				// `magick ${inputPath} -resize 800x480! -remap ./src/controller/palette-4c.png -dither FloydSteinberg -colors 4 gif:- | magick gif:- -depth 4 -define bmp:format=BMP3 BMP3:${outputPath}`,
+				// `magick ${inputPath} -resize 400x300! -dither FloydSteinberg -ordered-dither o8x8 -remap ./src/controller/palette-2c.png -type Palette -depth 1 -define bmp:format=BMP3 bmp:- > ${outputPath}`
 			)
 			.then(
 				({ stdout, _stderr }: { stdout: string; _stderr: string }) => {

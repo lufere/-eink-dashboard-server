@@ -4,7 +4,7 @@ import { convertImage, storeScreenshot, takeScreenshot } from './screenshot';
 
 export const screenshotJob = async () => {
 	console.log('Starting screenshot job');
-	const baseUrl = 'http://192.168.1.12:5173/';
+	const baseUrl = 'http://192.168.1.77:5173/';
 	const previousData = await getLatestData();
 	const currentData = await parseObsidianTasks();
 	const currentDataString = JSON.stringify(currentData);

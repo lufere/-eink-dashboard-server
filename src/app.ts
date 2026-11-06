@@ -10,6 +10,11 @@ import { screenshotJob } from './controller/screenshot-job';
 import { expiredTaskPost } from './controller/expired-task';
 import { createNFCTask } from './controller/nfc-task';
 import { completeTaskPost } from './controller/complete-task';
+import { createDailyNotePost } from './controller/create-daily';
+import { createScheduledTaskPost } from './controller/create-scheduled-task';
+import { moveTaskForwardPost } from './controller/move-task-forward';
+import { prependNotePost } from './controller/prepend-note';
+
 var cors = require('cors');
 const cron = require('node-cron');
 
@@ -35,15 +40,22 @@ app.get('/quote', latestQuoteGet);
 
 app.get('/screenshot', getScreenshot);
 
-app.get('/nfc-task', createNFCTask)
+app.get('/nfc-task', createNFCTask);
 
-app.post('/expired-task', expiredTaskPost)
-app.post('/complete-task', completeTaskPost)
+app.post('/expired-task', expiredTaskPost);
+app.post('/complete-task', completeTaskPost);
+
+app.post('/create-daily', createDailyNotePost);
+
+app.post('/create-scheduled-task', createScheduledTaskPost);
+app.post('/move-task-forward', moveTaskForwardPost);
+
+app.post('/prepend-note', prependNotePost);
 
 app.listen('3000', () => {
 	console.log(`Server running at http://localhost:${3000}`);
 });
 
-cron.schedule('* * * * *', screenshotJob);
+// cron.schedule('* * * * *', screenshotJob);
 
 export default app;
