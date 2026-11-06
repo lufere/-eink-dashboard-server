@@ -134,7 +134,11 @@
   },
   "scripts": {
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node -r ts-node/register src/app.ts",
+    "service:install": "node scripts/macos-service.cjs install",
+    "service:status": "node scripts/macos-service.cjs status",
+    "service:restart": "node scripts/macos-service.cjs restart",
+    "service:uninstall": "node scripts/macos-service.cjs uninstall",
     "dev": "nodemon --watch 'src/**/*.ts' --exec 'ts-node' src/app.ts",
     "lint": "eslint 'src/**/*.ts'",
     "test": "jest --coverage"
