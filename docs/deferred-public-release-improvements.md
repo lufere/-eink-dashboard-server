@@ -67,3 +67,10 @@ workflow.
   completion is outside the current scope. A public release could support it
   explicitly without relying on that frontend rule. Shopping-list items are an
   intentional exception: `grocery`/`shopping` completion supports undated items.
+
+- **CLI task discovery.** The current parser supports the Markdown conventions
+  used personally, so replacing it with Obsidian CLI discovery is not an active
+  requirement. For a public release, evaluate `tasks … format=json` for native
+  task identification, file paths and line numbers. It could reduce parsing
+  maintenance, but still needs the service's custom due-date/tag/expiry rules and
+  adds a dependency on the running Obsidian app. [Obsidian CLI documentation](https://obsidian.md/help/cli)

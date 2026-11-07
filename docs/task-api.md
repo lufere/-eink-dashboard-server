@@ -22,7 +22,7 @@ a raw array or `{ "notes": [...] }`.
 {
   "tasks": [
     { "task": "Call the dentist", "date": "2026-11-09", "tags": ["health"] },
-    { "task": "Buy milk", "date": "2026-11-10", "tags": ["home/shopping"] }
+    { "task": "Replace filter", "date": "2026-11-10", "tags": ["home"], "recurrence": "every month when done" }
   ]
 }
 ```
@@ -31,8 +31,14 @@ Creates one checklist item per entry in `Master Task List.md`, using one CLI
 prepend in input order. `#todo` is automatic. Tags may start with `#` and are
 normalized to lowercase and deduplicated. Dates are optional for capture; omit
 `date` to create an undated task. Regular completion still requires a due date.
-"Scheduled" means a task with a due date in this personal workflow. The API
-does not yet accept a dedicated recurrence parameter.
+"Scheduled" means a task with a due date in this personal workflow.
+
+Optional `recurrence` accepts the Tasks-plugin rule text, for example
+`every week`, `every 2 weeks on Monday`, or `every month when done`. The server
+adds `🔁` before the rule and keeps the title separate. Supply a single-line rule
+starting with `every`, without Markdown metadata. The full recurrence grammar is
+interpreted by the Tasks plugin on completion. Legacy rules embedded directly in
+`task` still work; do not combine an embedded rule with the `recurrence` field.
 
 ## Complete tasks
 
@@ -112,8 +118,27 @@ If a later group fails, the error reports the completed groups.
 
 Matches exact parsed titles and due dates. Completed tasks, undated lines and
 examples inside fenced code/frontmatter are excluded. `daysFromToday` is an
-integer relative to the current task day. The response identifies updated tasks
-and skipped selections. An explicit target-date parameter remains future work.
+integer relative to the current task day. The existing 1/7/30-day button requests
+keep the same behavior: today plus that many days, rather than the task's old due
+date plus that many days. The response identifies updated tasks and skipped selections.
+
+Alternatively, replace `daysFromToday` with `targetDate`:
+
+```json
+{
+  "tasks": [{ "text": "Call the dentist", "date": "2026-11-09" }],
+  "targetDate": "2026-11-21"
+}
+```
+
+`targetDate` must be a valid `YYYY-MM-DD` date. Send either option; supplying
+both, including `daysFromToday: 0`, returns HTTP 400. Omitting both preserves
+the existing default of moving tasks to the current task day.
+
+`POST /expired-task` accepts the same target choices:
+`{ "daysFromToday": 7 }` or `{ "targetDate": "2026-11-21" }`. It selects pending
+overdue tasks and today's tasks past their morning/work cutoffs. Future-dated
+and undated tasks are never selected merely because they have those tags.
 
 ## Results and failures
 

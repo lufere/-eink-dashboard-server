@@ -8,13 +8,19 @@ export const moveTaskForwardPost = async (
 		{
 			tasks: { text: string; date: string }[];
 			daysFromToday?: number;
+			targetDate?: string;
 			tags: string[];
 		}
 	>,
 	res: Response,
 ) => {
-	const { tasks, daysFromToday } = req.body ?? {};
-	const result = await moveTasksForward(tasks, daysFromToday);
+	const { tasks, daysFromToday, targetDate } = req.body ?? {};
+	const result = await moveTasksForward(
+		tasks,
+		daysFromToday,
+		undefined,
+		targetDate,
+	);
 	res.status(200).json({
 		message: 'Succesfully moved task',
 		...result,

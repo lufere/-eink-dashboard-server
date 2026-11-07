@@ -13,6 +13,7 @@ import {
 	completeTask,
 	completeTasks,
 	createScheduledTasks,
+	createScheduledTask,
 	createDailyNote,
 	addNewNFCTask,
 	getDailyNotePath,
@@ -54,6 +55,196 @@ beforeEach(() => {
 	runFile.mockImplementation((_file, _args, _options, callback) =>
 		callback(null, { stdout: '', stderr: '' }),
 	);
+});
+
+describe('future-task expiry', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T18:00:00'));
+	});
+
+	it('rolls over overdue and time-expired tasks without bringing forward future tasks', async () => {
+		const lines = [
+			'- [ ] #todo Future work #work 📅 2026-11-13',
+			'- [ ] #todo Future morning #morning 📅 2026-11-13',
+			'- [ ] #todo Overdue 📅 2026-11-06',
+			'- [ ] #todo Today work #work 📅 2026-11-07',
+			'- [ ] #todo Today morning #morning 📅 2026-11-07',
+			'- [ ] #todo Today ordinary 📅 2026-11-07',
+			'- [ ] #todo Undated #work',
+			'- [x] #todo Finished 📅 2026-11-06 ✅ 2026-11-07',
+		];
+		readFile.mockResolvedValue(lines.join('\n'));
+		const result = await moveExpiredTasks(1);
+		expect(result.changedCount).toBe(3);
+		const expected = [...lines];
+		for (const index of [2, 3, 4])
+			expected[index] = expected[index].replace(
+				/📅 \d{4}-\d{2}-\d{2}/,
+				'📅 2026-11-08',
+			);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			expected.join('\n'),
+		);
+	});
+
+	it('does not write if only future morning/work tasks exist after both cutoffs', async () => {
+		readFile.mockResolvedValue(
+			'- [ ] #todo Future #morning #work 📅 2026-11-13',
+		);
+		expect((await moveExpiredTasks()).changedCount).toBe(0);
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('recurrence creation parameter', () => {
+	it('creates mixed recurring and ordinary tasks in the same CLI insertion', async () => {
+		const result = await createScheduledTasks([
+			{
+				task: 'Replace filter',
+				date: '2026-11-10',
+				tags: ['home'],
+				recurrence: 'every month when done',
+			},
+			{ task: 'Call dentist', date: '2026-11-12' },
+		]);
+		expect(result.updatedTasks[0]).toMatchObject({
+			title: 'Replace filter',
+			recurrence: 'every month when done',
+		});
+		expect(runFile).toHaveBeenCalledTimes(1);
+		expect(runFile.mock.calls[0][1]).toContain(
+			'content=- [ ] #todo Replace filter #home 🔁 every month when done 📅 2026-11-10\n- [ ] #todo Call dentist 📅 2026-11-12',
+		);
+	});
+
+	it('supports recurrence through the single-task helper while keeping legacy inline rules', async () => {
+		await createScheduledTask(
+			'Replace filter',
+			'2026-11-10',
+			[],
+			'every month',
+		);
+		expect(runFile.mock.calls[0][1]).toContain(
+			'content=- [ ] #todo Replace filter 🔁 every month 📅 2026-11-10',
+		);
+		await createScheduledTasks([
+			{ task: 'Replace filter 🔁 every month', date: '2026-11-10' },
+		]);
+		expect(runFile.mock.calls[1][1]).toContain(
+			'content=- [ ] #todo Replace filter 🔁 every month 📅 2026-11-10',
+		);
+	});
+
+	it.each([
+		'',
+		'weekly',
+		'every week\n- [ ] Extra task',
+		'every week 📅 2026-11-10',
+	])(
+		'rejects malformed recurrence before inserting anything: %s',
+		async (recurrence) => {
+			await expect(
+				createScheduledTasks([
+					{ task: 'Valid', date: '2026-11-10' },
+					{ task: 'Invalid', date: '2026-11-10', recurrence },
+				]),
+			).rejects.toMatchObject({ status: 400 });
+			expect(runFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('rejects competing inline and structured recurrence rules', async () => {
+		await expect(
+			createScheduledTasks([
+				{
+					task: 'Filter 🔁 every month',
+					date: '2026-11-10',
+					recurrence: 'every week',
+				},
+			]),
+		).rejects.toMatchObject({ status: 400 });
+		expect(runFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('rescheduling target-date compatibility', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-07T18:00:00'));
+		readFile.mockResolvedValue('- [ ] #todo Task 📅 2026-11-06');
+	});
+
+	it.each([
+		[1, '2026-11-08'],
+		[7, '2026-11-14'],
+		[30, '2026-12-07'],
+	] as const)(
+		'preserves the existing %i-day button contract',
+		async (days, date) => {
+			const result = await moveTasksForward(
+				[{ text: 'Task', date: '2026-11-06' }],
+				days,
+			);
+			expect(result.updatedTasks[0].date).toBe(date);
+		},
+	);
+
+	it('moves to today when both target parameters are omitted', async () => {
+		expect(
+			(await moveTasksForward([{ text: 'Task', date: '2026-11-06' }]))
+				.updatedTasks[0].date,
+		).toBe('2026-11-07');
+	});
+
+	it('uses an explicit date for selected-task and expired-task batches', async () => {
+		const selected = await moveTasksForward(
+			[{ text: 'Task', date: '2026-11-06' }],
+			undefined,
+			undefined,
+			'2026-11-21',
+		);
+		expect(selected.updatedTasks[0].date).toBe('2026-11-21');
+		const expired = await moveExpiredTasks(undefined, '2026-12-01');
+		expect(expired.updatedTasks[0].date).toBe('2026-12-01');
+	});
+
+	it.each(['2026-02-30', 'next Saturday', '2026-11-7', ''])(
+		'rejects an invalid explicit date: %s',
+		async (targetDate) => {
+			await expect(
+				moveTasksForward(
+					[{ text: 'Task', date: '2026-11-06' }],
+					undefined,
+					undefined,
+					targetDate,
+				),
+			).rejects.toMatchObject({ status: 400 });
+			expect(readFile).not.toHaveBeenCalled();
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('rejects both parameters, including zero days, before any file access', async () => {
+		await expect(
+			moveTasksForward(
+				[{ text: 'Task', date: '2026-11-06' }],
+				0,
+				undefined,
+				'2026-11-21',
+			),
+		).rejects.toMatchObject({ status: 400 });
+		await expect(moveExpiredTasks(7, '2026-11-21')).rejects.toMatchObject({
+			status: 400,
+		});
+		expect(readFile).not.toHaveBeenCalled();
+	});
+
+	it('validates target dates even when no tasks would be expired', async () => {
+		await expect(
+			moveExpiredTasks(undefined, 'invalid'),
+		).rejects.toMatchObject({ status: 400 });
+		expect(readFile).not.toHaveBeenCalled();
+	});
 });
 
 afterEach(() => {

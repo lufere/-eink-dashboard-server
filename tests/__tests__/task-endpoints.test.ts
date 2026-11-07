@@ -7,6 +7,7 @@ import { completeTaskPost } from '../../src/controller/complete-task';
 import { prependNotePost } from '../../src/controller/prepend-note';
 import { expiredTaskPost } from '../../src/controller/expired-task';
 import { createDailyNotePost } from '../../src/controller/create-daily';
+import { moveTaskForwardPost } from '../../src/controller/move-task-forward';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
 import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
@@ -38,6 +39,7 @@ beforeAll(async () => {
 	app.post('/prepend-note', prependNotePost);
 	app.post('/expired-task', expiredTaskPost);
 	app.post('/create-daily', createDailyNotePost);
+	app.post('/move-task-forward', moveTaskForwardPost);
 	app.use(errorHandler);
 	await new Promise<void>((resolve, reject) => {
 		server = app.listen(0, '127.0.0.1', () => resolve());
@@ -178,3 +180,45 @@ it('returns 502 for a CLI failure with exit code zero', async () => {
 	expect(response.status).toBe(502);
 	expect((await response.json()).error).toContain('Vault not found');
 });
+
+it('accepts the recurrence field through the creation endpoint', async () => {
+	const response = await post('/create-scheduled-task', {
+		task: 'Replace filter',
+		date: '2026-11-10',
+		recurrence: 'every month when done',
+	});
+	expect(response.status).toBe(200);
+	const result = await response.json();
+	expect(result.updatedTasks[0].recurrence).toBe('every month when done');
+	expect(runFile.mock.calls[0][1]).toContain(
+		'content=- [ ] #todo Replace filter 🔁 every month when done 📅 2026-11-10',
+	);
+});
+
+it.each(['/move-task-forward', '/expired-task'])(
+	'accepts targetDate at %s',
+	async (route) => {
+		readFile.mockResolvedValue('- [ ] #todo Task 📅 2000-01-01');
+		const response = await post(route, {
+			tasks: [{ text: 'Task', date: '2000-01-01' }],
+			targetDate: '2030-03-15',
+		});
+		expect(response.status).toBe(200);
+		expect((await response.json()).updatedTasks[0].date).toBe('2030-03-15');
+	},
+);
+
+it.each(['/move-task-forward', '/expired-task'])(
+	'rejects conflicting target parameters at %s',
+	async (route) => {
+		const response = await post(route, {
+			tasks: [{ text: 'Task', date: '2000-01-01' }],
+			daysFromToday: 0,
+			targetDate: '2030-03-15',
+		});
+		expect(response.status).toBe(400);
+		expect((await response.json()).error).toContain('not both');
+		expect(readFile).not.toHaveBeenCalled();
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);

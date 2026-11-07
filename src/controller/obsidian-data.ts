@@ -95,6 +95,8 @@ export const getDailyNotePath = () =>
 	);
 
 const detectExpired = (date: string, today: string, tags: string[]) => {
+	if (!date || date > today) return false;
+	if (date < today) return true;
 	const MORNING_EXPIRATION = 10;
 	const WORK_EXPIRATION = 16;
 	if (tags.includes('morning')) {
@@ -105,7 +107,7 @@ const detectExpired = (date: string, today: string, tags: string[]) => {
 		const hours = new Date().getHours();
 		if (hours > WORK_EXPIRATION) return true;
 	}
-	return date && today > date ? true : false;
+	return false;
 };
 
 const toTask = (task: MarkdownTask): Task => {
@@ -343,21 +345,33 @@ export const addNewNFCTask = async (queryTask: taskMappingKey) => {
 	return task;
 };
 
+const resolveRescheduleDate = (daysFromToday?: number, targetDate?: string) => {
+	if (daysFromToday !== undefined && targetDate !== undefined)
+		throw new HttpError(
+			400,
+			'Provide either daysFromToday or targetDate, not both',
+		);
+	if (targetDate !== undefined) return requireDate(targetDate, 'targetDate');
+	const days = daysFromToday === undefined ? 0 : daysFromToday;
+	if (!Number.isInteger(days))
+		throw new HttpError(400, 'daysFromToday must be an integer');
+	return format(addDays(getTaskDay(), days), 'yyyy-MM-dd');
+};
+
 export const moveTasksForward = async (
 	tasksToMove: { text: string; date: string }[],
-	daysFromToday: number = 0,
+	daysFromToday?: number,
 	notePath: string = MASTER_TASKLIST_PATH,
+	targetDate?: string,
 ) => {
 	requireBatch(tasksToMove);
-	if (!Number.isInteger(daysFromToday))
-		throw new HttpError(400, 'daysFromToday must be an integer');
+	const newDate = resolveRescheduleDate(daysFromToday, targetDate);
 	tasksToMove.forEach((task) => {
 		requireString(task.text, 'Task text');
 		if (task.date !== '') requireDate(task.date);
 	});
 	const tasks = await getRawTasks(notePath);
 	const newTasks = [...tasks];
-	const newDate = format(addDays(getTaskDay(), daysFromToday), 'yyyy-MM-dd');
 	const updatedTasks: {
 		title: string;
 		date: string;
@@ -393,7 +407,12 @@ export const moveTasksForward = async (
 	};
 };
 
-export const moveExpiredTasks = async (daysFromToday: number = 0) => {
+export const moveExpiredTasks = async (
+	daysFromToday?: number,
+	targetDate?: string,
+) => {
+	// Validate even if there are no expired tasks, and resolve the target once.
+	const date = resolveRescheduleDate(daysFromToday, targetDate);
 	const tasks = await getTasksFromNote(MASTER_TASKLIST_PATH);
 	const expiredTasks = tasks
 		.filter((t) => t.isExpired && !t.isComplete)
@@ -401,7 +420,12 @@ export const moveExpiredTasks = async (daysFromToday: number = 0) => {
 	console.log({ expiredTasks });
 	if (!expiredTasks.length)
 		return { updatedTasks: [], changedCount: 0, skippedTasks: [] };
-	return moveTasksForward(expiredTasks, daysFromToday);
+	return moveTasksForward(
+		expiredTasks,
+		undefined,
+		MASTER_TASKLIST_PATH,
+		date,
+	);
 };
 
 export interface CompletionInput {
@@ -652,6 +676,7 @@ export interface CreationInput {
 	task: string;
 	date?: string;
 	tags?: string[];
+	recurrence?: string;
 }
 
 export const createScheduledTasks = async (requests: CreationInput[]) => {
@@ -660,6 +685,24 @@ export const createScheduledTasks = async (requests: CreationInput[]) => {
 		const task = requireString(request.task, 'Task text');
 		if (/[\r\n]/.test(task))
 			throw new HttpError(400, 'Each task must be a single line');
+		const recurrence =
+			request.recurrence === undefined
+				? undefined
+				: requireString(request.recurrence, 'Recurrence').trim();
+		if (
+			recurrence &&
+			(!/^every\s+\S/i.test(recurrence) ||
+				/[\r\n]|🔁|📅|✅|⏳|🛫/.test(recurrence))
+		)
+			throw new HttpError(
+				400,
+				'Recurrence must be a single rule starting with "every", without Markdown metadata',
+			);
+		if (recurrence && task.includes('🔁'))
+			throw new HttpError(
+				400,
+				'Provide recurrence in either task text or recurrence, not both',
+			);
 		const date =
 			request.date === undefined ? '' : requireDate(request.date);
 		if (request.tags !== undefined && !Array.isArray(request.tags))
@@ -686,7 +729,8 @@ export const createScheduledTasks = async (requests: CreationInput[]) => {
 			title: task,
 			date,
 			tags: ['todo', ...tags],
-			line: `- [ ] #todo ${task}${tagsString}${date ? ` 📅 ${date}` : ''}`,
+			...(recurrence ? { recurrence } : {}),
+			line: `- [ ] #todo ${task}${tagsString}${recurrence ? ` 🔁 ${recurrence}` : ''}${date ? ` 📅 ${date}` : ''}`,
 		};
 	});
 	await appendToTaskList(updatedTasks.map((task) => task.line).join('\n'));
@@ -697,4 +741,5 @@ export const createScheduledTask = (
 	task: string,
 	date?: string,
 	tags?: string[],
-) => createScheduledTasks([{ task, date, tags }]);
+	recurrence?: string,
+) => createScheduledTasks([{ task, date, tags, recurrence }]);
