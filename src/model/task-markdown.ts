@@ -68,3 +68,19 @@ export const parseMarkdownTasks = (lines: string[]) => {
 
 export const markTaskDone = (line: string) =>
 	line.replace(TASK_LINE, '$1x$3$4');
+
+export const parseCalendarTask = (line: string) => {
+	const task = parseTaskLine(line);
+	const time = task?.title.match(
+		/^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s+(.+)$/,
+	);
+	if (!task || !time) return null;
+	const [, start, end, message] = time;
+	return {
+		start,
+		end,
+		message,
+		tags: task.tags.map((tag) => `#${tag}`),
+		id: `${start}#${end}#${message}`,
+	};
+};

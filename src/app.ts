@@ -15,6 +15,7 @@ import { createScheduledTaskPost } from './controller/create-scheduled-task';
 import { moveTaskForwardPost } from './controller/move-task-forward';
 import { prependNotePost } from './controller/prepend-note';
 import { errorHandler } from './utils/http-error';
+import { findTasksPost } from './controller/find-tasks';
 
 var cors = require('cors');
 const cron = require('node-cron');
@@ -33,6 +34,7 @@ app.get('/uuid', UUIDGet);
 app.post('/uuid', UUIDPost);
 
 app.get('/obsidian-data', getObsidianData);
+app.post('/find-tasks', findTasksPost);
 
 app.post('/upload', uploadImage('image'), convertImage);
 

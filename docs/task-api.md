@@ -14,6 +14,53 @@ The original single-item request bodies remain supported. Creation and completio
 also accept either a raw array or `{ "tasks": [...] }`. Note insertion accepts
 a raw array or `{ "notes": [...] }`.
 
+## Find tasks
+
+`POST /find-tasks` is read-only. The reusable `findTasks(filters)` function in
+`src/services/find-tasks.ts` is ready to be exposed as the MCP `find_tasks` tool
+when the MCP server is added. It uses the existing Markdown parser, without CLI
+task discovery or dashboard/quote side effects.
+
+```json
+{
+  "query": "dentist",
+  "destinations": ["master"],
+  "tags": ["health"],
+  "dueFrom": "2026-11-01",
+  "dueTo": "2026-11-30",
+  "completed": false
+}
+```
+
+All filters are optional and combine with AND:
+
+| Field | Behavior |
+| --- | --- |
+| `query` | Case-insensitive substring of the task title; whitespace is normalized. |
+| `destinations` | Any of `master`, `daily`, `shopping`; defaults to all three. |
+| `tags` | All requested tags must match. Case and a leading `#` are ignored. A parent such as `home` also matches `home/shopping`. |
+| `dueFrom`, `dueTo` | Inclusive due-date bounds in `YYYY-MM-DD`; undated tasks are excluded when either bound is supplied. |
+| `completed` | Omitted/`false`: incomplete tasks. `true`: completed tasks. `null`: both. |
+
+`master` searches the whole master task list, including future, overdue and
+undated entries. `daily` searches the current task-day note, including habits and
+calendar entries; it does not scan historical daily notes. `shopping` searches
+the configured shopping list. A daily note that has not been created is treated
+as empty; permission and other I/O errors are returned normally.
+
+The response contains `tasks`, `count`, `taskDate` (using the 01:00 cutoff) and
+the server's local `timezone`. Each task includes its exact `title`, due `date`
+(empty string when absent), completion `type`, `destination`, vault-relative
+`file`, `tags` and `completed` status. Recurring tasks also include `recurrence`;
+calendar entries include `start` and `end`, with their message as the title.
+Duplicates are preserved and all matches are returned, in destination/file order.
+Frontmatter, fenced examples and non-task lines are excluded.
+
+Use returned `{ title, date, type }` values for `/complete-task`; for a master-list
+reschedule use `{ text: title, date }`. The search can match partial text while
+mutations retain exact matching. No task IDs or additional confirmation step
+are introduced.
+
 ## Create tasks
 
 `POST /create-scheduled-task`

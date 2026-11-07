@@ -8,9 +8,10 @@ import {
 	MarkdownTask,
 	markTaskDone,
 	parseMarkdownTasks,
-	parseTaskLine,
+	parseCalendarTask,
 } from '../model/task-markdown';
-import { getTaskDate, getTaskDay } from '../utils/task-day';
+import { getDailyNotePath, getTaskDate, getTaskDay } from '../utils/task-day';
+export { getDailyNotePath } from '../utils/task-day';
 import { HttpError } from '../utils/http-error';
 import {
 	insertNoteContent,
@@ -86,13 +87,6 @@ interface ObsidianDataResponse {
 		health: number;
 	};
 }
-
-export const getDailyNotePath = () =>
-	path.join(
-		ROUTE_TO_OBSIDIAN,
-		'Daily Notes',
-		format(getTaskDay(), 'yyyy/MMM/yyyy-MM-dd') + '.md',
-	);
 
 const detectExpired = (date: string, today: string, tags: string[]) => {
 	if (!date || date > today) return false;
@@ -235,22 +229,6 @@ const getDeepWorkData = async (tasks: Task[]) => {
 		completed,
 		debt,
 		total: deepWorkTasks.length,
-	};
-};
-
-const parseCalendarTask = (line: string) => {
-	const task = parseTaskLine(line);
-	const time = task?.title.match(
-		/^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s+(.+)$/,
-	);
-	if (!task || !time) return null;
-	const [, start, end, message] = time;
-	return {
-		start,
-		end,
-		message,
-		tags: task.tags.map((tag) => `#${tag}`),
-		id: `${start}#${end}#${message}`,
 	};
 };
 

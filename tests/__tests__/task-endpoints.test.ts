@@ -8,6 +8,7 @@ import { prependNotePost } from '../../src/controller/prepend-note';
 import { expiredTaskPost } from '../../src/controller/expired-task';
 import { createDailyNotePost } from '../../src/controller/create-daily';
 import { moveTaskForwardPost } from '../../src/controller/move-task-forward';
+import { findTasksPost } from '../../src/controller/find-tasks';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
 import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
@@ -40,6 +41,7 @@ beforeAll(async () => {
 	app.post('/expired-task', expiredTaskPost);
 	app.post('/create-daily', createDailyNotePost);
 	app.post('/move-task-forward', moveTaskForwardPost);
+	app.post('/find-tasks', findTasksPost);
 	app.use(errorHandler);
 	await new Promise<void>((resolve, reject) => {
 		server = app.listen(0, '127.0.0.1', () => resolve());
@@ -222,3 +224,71 @@ it.each(['/move-task-forward', '/expired-task'])(
 		expect(writeFile).not.toHaveBeenCalled();
 	},
 );
+
+it('returns search values that can be passed directly to completion', async () => {
+	readFile.mockImplementation(async (file) =>
+		file === MASTER_TASKLIST_PATH
+			? '- [ ] #todo Call dentist #health 📅 2030-04-10'
+			: '- [ ] Milk',
+	);
+	const response = await post('/find-tasks', {
+		query: 'DENTIST',
+		destinations: ['master'],
+	});
+	expect(response.status).toBe(200);
+	const found = await response.json();
+	expect(found.count).toBe(1);
+	expect(writeFile).not.toHaveBeenCalled();
+	expect(runFile).not.toHaveBeenCalled();
+	const { title, date, type } = found.tasks[0];
+	const completed = await post('/complete-task', {
+		tasks: [{ title, date, type }],
+	});
+	expect(completed.status).toBe(200);
+	expect((await completed.json()).changedCount).toBe(1);
+});
+
+it('returns undated shopping tasks ready for shopping completion', async () => {
+	readFile.mockResolvedValue('- [ ] Milk\n- [ ] Milk chocolate');
+	const response = await post('/find-tasks', {
+		query: 'milk',
+		destinations: ['shopping'],
+	});
+	const found = await response.json();
+	const { title, date, type } = found.tasks.find(
+		(task: { title: string }) => task.title === 'Milk',
+	);
+	const completed = await post('/complete-task', { title, date, type });
+	expect(completed.status).toBe(200);
+	expect((await completed.json()).changedCount).toBe(1);
+	expect(writeFile.mock.calls[0][1]).toContain('- [ ] Milk chocolate');
+});
+
+it('returns the original due date needed to bring an upcoming task forward', async () => {
+	readFile.mockResolvedValue('- [ ] #todo Pay insurance 📅 2030-04-10');
+	const response = await post('/find-tasks', {
+		query: 'insurance',
+		destinations: ['master'],
+		dueFrom: '2030-04-01',
+	});
+	const found = await response.json();
+	const { title, date } = found.tasks[0];
+	const moved = await post('/move-task-forward', {
+		tasks: [{ text: title, date }],
+		targetDate: '2030-03-15',
+	});
+	expect(moved.status).toBe(200);
+	expect((await moved.json()).updatedTasks[0]).toMatchObject({
+		title,
+		previousDate: '2030-04-10',
+		date: '2030-03-15',
+	});
+});
+
+it('returns JSON validation errors for invalid search filters', async () => {
+	const response = await post('/find-tasks', { dueFrom: 'next Saturday' });
+	expect(response.status).toBe(400);
+	expect((await response.json()).error).toContain('dueFrom');
+	expect(readFile).not.toHaveBeenCalled();
+	expect(writeFile).not.toHaveBeenCalled();
+});
