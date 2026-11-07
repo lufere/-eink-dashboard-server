@@ -58,6 +58,19 @@ date, including undated checklist items. Calendar tasks match the exact message
 without its time range. Completed items are excluded. Every matching duplicate
 is completed, and each recurring occurrence gets its next copy.
 
+Master-list, daily and habit tasks tagged `#todo` use the installed Tasks plugin's
+`executeToggleTaskDoneCommand` API for both normal and recurring tasks. One CLI
+`eval` invocation transforms all selected lines across the batch. The server
+then saves each affected file once. Obsidian and the Tasks plugin must be
+available; a plugin/CLI failure aborts the batch before any file is written.
+The server normalizes the case of `#todo` before passing lines to the plugin's
+case-sensitive global filter. Shopping, calendar and other plain checklists keep
+their existing checkbox/date behavior.
+
+The plugin receives the server's effective task-day clock while synchronously
+generating replacements, then its clock is immediately restored. This preserves
+the 01:00 cutoff for completion dates and recurrence rules ending in `when done`.
+
 The batch is validated and all selections are resolved before writing any files.
 Each affected file is read and written once. A missing selection returns 404
 without committing any file. Separate files are not a transaction: an I/O failure
@@ -112,12 +125,13 @@ when it contains multiple lines. Rescheduling also returns `skippedTasks`.
 
 Failures return JSON `{ "error": "...", "details": ... }` with a non-success
 HTTP status: 400 for invalid input, 404 for unresolved completion selections,
-422 for unsupported recurrence calculations, 502 for CLI failures, or 500 for
+502 for CLI/plugin failures, or 500 for
 other server/I/O errors. The CLI wrapper also detects printed `Error:` responses
 when Obsidian exits with code zero. No automatic retries are added.
 
 CLI commands explicitly target `Synced Vault`. Set `OBSIDIAN_VAULT` or
 `OBSIDIAN_CLI_PATH` in the service environment to override the vault name or
 executable. The installed CLI was verified to support prepend, append and eval.
-Completion and rescheduling still use filesystem edits; migrating those to the
-Tasks API or `Vault.process()` is separate work.
+Completion now delegates task transformations to the Tasks API. Completion and
+rescheduling still save files through the filesystem; migrating persistence to
+`Vault.process()` is separate work.

@@ -9,6 +9,9 @@ import { expiredTaskPost } from '../../src/controller/expired-task';
 import { createDailyNotePost } from '../../src/controller/create-daily';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
+import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
+import { markTaskDone } from '../../src/model/task-markdown';
+import { format } from 'date-fns';
 
 jest.mock('fs', () => ({
 	promises: { readFile: jest.fn(), writeFile: jest.fn() },
@@ -16,6 +19,9 @@ jest.mock('fs', () => ({
 jest.mock('child_process', () => ({ execFile: jest.fn() }));
 jest.mock('../../src/model/quote.model', () => ({
 	getCurrentQuote: jest.fn(),
+}));
+jest.mock('../../src/services/tasks-api', () => ({
+	completeTaskLinesWithPlugin: jest.fn(),
 }));
 
 let server: Server;
@@ -45,6 +51,13 @@ beforeEach(() => {
 	jest.spyOn(console, 'error').mockImplementation(() => {});
 	jest.spyOn(console, 'log').mockImplementation(() => {});
 	writeFile.mockResolvedValue(undefined);
+	(completeTaskLinesWithPlugin as jest.Mock).mockImplementation(
+		async (tasks, timestamp) =>
+			tasks.map(
+				({ line }: { line: string }) =>
+					`${markTaskDone(line)} ✅ ${format(new Date(timestamp), 'yyyy-MM-dd')}`,
+			),
+	);
 	runFile.mockImplementation((_file, _args, _options, callback) =>
 		callback(null, { stdout: '', stderr: '' }),
 	);

@@ -17,6 +17,7 @@ import {
 	runObsidianCommand,
 } from '../services/obsidian-cli';
 import path from 'path';
+import { completeTaskLinesWithPlugin } from '../services/tasks-api';
 import {
 	requireBatch,
 	requireDate,
@@ -31,20 +32,6 @@ import {
 	sub,
 	format,
 	addDays,
-	addWeeks,
-	parseISO,
-	addMonths,
-	addYears,
-	nextMonday,
-	nextTuesday,
-	nextWednesday,
-	nextThursday,
-	nextFriday,
-	nextSaturday,
-	nextSunday,
-	setDate,
-	lastDayOfMonth,
-	setMonth,
 } from 'date-fns';
 import { TASK_MAPPINGS, taskMappingKey } from '../constants/NFC-mappings';
 import {
@@ -417,147 +404,6 @@ export const moveExpiredTasks = async (daysFromToday: number = 0) => {
 	return moveTasksForward(expiredTasks, daysFromToday);
 };
 
-/**
- * Currently implemented scenarios:
- * Weekly: singular, plural, when done
- * Monthly: singular, plural, when done
- * Daily: singular, plural, when done
- * Yearly: singular, plural, when done
- * Weekdays: Every weekday, when done
- * PENDING:
- * Monthly: every MONTH on the xth, when done
- * **/
-
-const buildNewRecurringTask = (task: string, rule: string, date: string) => {
-	// console.log({rule})
-	const isWhenDone = rule.includes('when done');
-	// console.log({isWhenDone})
-	const today = getTaskDay();
-	const period = rule.replace('every', '').replace('when done', '').trim();
-	console.log({ period });
-	const oldDate = parseISO(date);
-	console.log({ oldDate });
-	console.log({ today });
-	let newDate;
-	const baseDate = isWhenDone ? today : oldDate;
-	console.log({ baseDate });
-	const WEEKDAYS = [
-		{ name: 'Monday', method: nextMonday },
-		{ name: 'Tuesday', method: nextTuesday },
-		{ name: 'Wednesday', method: nextWednesday },
-		{ name: 'Thursday', method: nextThursday },
-		{ name: 'Friday', method: nextFriday },
-		{ name: 'Saturday', method: nextSaturday },
-		{ name: 'Sunday', method: nextSunday },
-	];
-	const MONTHS = [
-		{ name: 'January', numString: '01', num: 0 },
-		{ name: 'February', numString: '02', num: 1 },
-		{ name: 'March', numString: '03', num: 2 },
-		{ name: 'April', numString: '04', num: 3 },
-		{ name: 'May', numString: '05', num: 4 },
-		{ name: 'June', numString: '06', num: 5 },
-		{ name: 'July', numString: '07', num: 6 },
-		{ name: 'August', numString: '08', num: 7 },
-		{ name: 'September', numString: '09', num: 8 },
-		{ name: 'October', numString: '10', num: 9 },
-		{ name: 'November', numString: '11', num: 10 },
-		{ name: 'December', numString: '12', num: 11 },
-	];
-	const includesNamedMonth = MONTHS.find((month) =>
-		period.includes(month.name),
-	);
-	if (period.includes('weekday')) {
-		const tomorrow = addDays(baseDate, 1);
-		newDate = isWeekend(tomorrow) ? nextMonday(baseDate) : tomorrow;
-	} else if (period.includes('week')) {
-		const weeksString = period
-			.replace('weeks', '')
-			.replace('week', '')
-			.trim();
-		const includesNamedDay = WEEKDAYS.find((weekday) =>
-			weeksString.includes(weekday.name),
-		);
-		if (includesNamedDay) {
-			console.log({ includesNamedDay });
-			newDate = includesNamedDay.method(baseDate);
-		} else {
-			console.log({ weeksString });
-			const numberOfWeeks = weeksString ? Number(weeksString) : 1;
-			console.log({ numberOfWeeks });
-			newDate = addWeeks(baseDate, numberOfWeeks);
-		}
-	} else if (period.includes('month')) {
-		const monthsString = period
-			.replace('months', '')
-			.replace('month', '')
-			.trim();
-		const includesDay = monthsString.includes('on the');
-		if (includesDay) {
-			// const dayMonth = parseInt(monthsString.replace('on the', ''))
-			// console.log({dayMonth})
-			let [monthAmount, dayMonthString] = monthsString.split('on the');
-			console.log({ monthAmount });
-			console.log({ dayMonthString });
-			const baseMonth = monthAmount
-				? addMonths(baseDate, Number(monthAmount))
-				: addMonths(baseDate, 1);
-			const isLastDay = dayMonthString.includes('last');
-			newDate = isLastDay
-				? lastDayOfMonth(baseMonth)
-				: setDate(baseMonth, parseInt(dayMonthString));
-		} else {
-			console.log({ monthsString });
-			const numberOfMonths = monthsString ? Number(monthsString) : 1;
-			console.log({ numberOfMonths });
-			newDate = addMonths(baseDate, numberOfMonths);
-		}
-	} else if (period.includes('day')) {
-		const daysString = period.replace('days', '').replace('day', '').trim();
-		console.log({ daysString });
-		const numberOfDays = daysString ? Number(daysString) : 1;
-		console.log({ numberOfDays });
-		newDate = addDays(baseDate, numberOfDays);
-	} else if (period.includes('year')) {
-		const yearsString = period
-			.replace('years', '')
-			.replace('year', '')
-			.trim();
-		console.log({ yearsString });
-		const numberOfYears = yearsString ? Number(yearsString) : 1;
-		console.log({ numberOfYears });
-		newDate = addYears(baseDate, numberOfYears);
-	} else if (includesNamedMonth) {
-		const dayMonthString = period
-			.replace('on the', '')
-			.replace(includesNamedMonth.name, '')
-			.trim();
-		console.log({ dayMonthString });
-		const dayMonth = parseInt(dayMonthString);
-		console.log({ dayMonth });
-		const isLastDay = dayMonthString.includes('last');
-		// const baseYearMonth = addYears(baseDate, 1).setMonth(
-		// 	includesNamedMonth.num,
-		// );
-		const baseYearMonth = setMonth(
-			addYears(baseDate, 1),
-			includesNamedMonth.num,
-		);
-		console.log({ baseYearMonth });
-		newDate = isLastDay
-			? lastDayOfMonth(baseYearMonth)
-			: setDate(baseYearMonth, dayMonth);
-	}
-	if (!newDate || Number.isNaN(newDate.getTime()))
-		throw new HttpError(422, `Unsupported recurrence rule: ${rule}`);
-	const dateString = format(newDate, 'yyyy-MM-dd');
-	const newTask = task.replace(DATE_REGEX, (match) =>
-		match.replace(date, dateString),
-	);
-	console.log({ newTask });
-	return newTask;
-};
-
 export interface CompletionInput {
 	title: string;
 	type: string;
@@ -605,14 +451,24 @@ export const completeTasks = async (requests: CompletionInput[]) => {
 			);
 		groups.set(file, [...(groups.get(file) ?? []), request]);
 	}
-	const plans: { file: string; content: string }[] = [];
+	type Match = {
+		task: MarkdownTask;
+		request: CompletionInput;
+		line: string;
+		replacement?: string;
+	};
+	const plans: {
+		file: string;
+		lines: string[];
+		matches: Map<number, Match>;
+	}[] = [];
+	const pluginTasks: { path: string; match: Match }[] = [];
 	const updatedTasks: UpdatedTask[] = [];
+	const taskDay = getTaskDay();
+	const taskDate = format(taskDay, 'yyyy-MM-dd');
 	for (const [file, selections] of groups) {
 		const lines = await getRawTasks(file);
-		const matches = new Map<
-			number,
-			{ task: MarkdownTask; request: CompletionInput }
-		>();
+		const matches = new Map<number, Match>();
 		const found = new Set<CompletionInput>();
 		for (const { index, line, task } of parseMarkdownTasks(lines)) {
 			if (task.isComplete) continue;
@@ -622,14 +478,15 @@ export const completeTasks = async (requests: CompletionInput[]) => {
 				const title = calendar
 					? parseCalendarTask(line)?.message
 					: task.title;
-				const expectedDate = request.date ?? getTaskDate();
+				const expectedDate = request.date ?? taskDate;
 				const matchesDate =
 					calendar ||
 					(grocery && !request.date) ||
 					task.date === expectedDate;
 				if (title !== request.title || !matchesDate) continue;
 				found.add(request);
-				if (!matches.has(index)) matches.set(index, { task, request });
+				if (!matches.has(index))
+					matches.set(index, { task, request, line });
 			}
 		}
 		const missing = selections.filter((request) => !found.has(request));
@@ -639,30 +496,57 @@ export const completeTasks = async (requests: CompletionInput[]) => {
 				'[complete-task] Could not find a task to complete',
 				{ missingTasks: missing },
 			);
-		const newLines = lines.flatMap((line, index) => {
-			const match = matches.get(index);
-			if (!match) return [line];
-			const { task, request } = match;
-			const completed = markTaskDone(line);
-			const result =
-				request.type === 'calendar'
-					? completed
-					: `${completed} ✅ ${getTaskDate()}`;
-			updatedTasks.push({
-				title: request.title,
-				date: task.date,
-				type: request.type,
-				file,
-			});
-			return task.recurs && task.date
-				? [buildNewRecurringTask(line, task.recurs, task.date), result]
-				: [result];
-		});
-		plans.push({ file, content: newLines.join('\n') });
+		for (const match of matches.values()) {
+			if (
+				match.task.tags.includes('todo') &&
+				!['calendar', 'grocery', 'shopping'].includes(
+					match.request.type,
+				)
+			)
+				pluginTasks.push({
+					path: path.relative(ROUTE_TO_OBSIDIAN, file),
+					match,
+				});
+		}
+		plans.push({ file, lines, matches });
 	}
+	// One CLI invocation transforms every Tasks-managed line in the batch, across files.
+	const replacements = await completeTaskLinesWithPlugin(
+		pluginTasks.map(({ path, match }) => ({ path, line: match.line })),
+		taskDay.getTime(),
+	);
+	pluginTasks.forEach(({ match }, index) => {
+		match.replacement = replacements[index];
+	});
+	const completedPlans = plans.map(({ file, lines, matches }) => ({
+		file,
+		content: lines
+			.flatMap((line, index) => {
+				const match = matches.get(index);
+				if (!match) return [line];
+				const { task, request } = match;
+				updatedTasks.push({
+					title: request.title,
+					date: task.date,
+					type: request.type,
+					file,
+				});
+				if (match.replacement !== undefined)
+					return match.replacement
+						? match.replacement.split(/\r?\n/)
+						: [];
+				const completed = markTaskDone(line);
+				return [
+					request.type === 'calendar'
+						? completed
+						: `${completed} ✅ ${taskDate}`,
+				];
+			})
+			.join('\n'),
+	}));
 	// Resolve every selection before committing any file. Writes across files are sequential.
 	const completedFiles: string[] = [];
-	for (const plan of plans) {
+	for (const plan of completedPlans) {
 		try {
 			await fs.writeFile(plan.file, plan.content);
 			completedFiles.push(plan.file);

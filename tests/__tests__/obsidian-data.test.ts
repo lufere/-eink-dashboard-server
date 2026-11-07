@@ -6,6 +6,9 @@ import {
 	OBSIDIAN_VAULT,
 } from '../../src/constants/constants';
 import { filePathMappingKey } from '../../src/constants/File-path-mappings';
+import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
+import { markTaskDone } from '../../src/model/task-markdown';
+import { format } from 'date-fns';
 import {
 	completeTask,
 	completeTasks,
@@ -27,16 +30,26 @@ jest.mock('child_process', () => ({ exec: jest.fn(), execFile: jest.fn() }));
 jest.mock('../../src/model/quote.model', () => ({
 	getCurrentQuote: jest.fn().mockResolvedValue('Test quote'),
 }));
+jest.mock('../../src/services/tasks-api', () => ({
+	completeTaskLinesWithPlugin: jest.fn(),
+}));
 
 const readFile = fs.readFile as jest.Mock;
 const writeFile = fs.writeFile as jest.Mock;
 const runFile = execFile as unknown as jest.Mock;
+const completeLines = completeTaskLinesWithPlugin as jest.Mock;
 const readError = (code: string) => Object.assign(new Error(code), { code });
 
 beforeEach(() => {
 	jest.resetAllMocks();
 	jest.spyOn(console, 'log').mockImplementation(() => {});
 	writeFile.mockResolvedValue(undefined);
+	completeLines.mockImplementation(async (tasks, timestamp) =>
+		tasks.map(
+			({ line }: { line: string }) =>
+				`${markTaskDone(line)} ✅ ${format(new Date(timestamp), 'yyyy-MM-dd')}`,
+		),
+	);
 	// Model the promisified stdout/stderr result without launching Obsidian.
 	runFile.mockImplementation((_file, _args, _options, callback) =>
 		callback(null, { stdout: '', stderr: '' }),
@@ -207,6 +220,10 @@ describe('recurring task completion', () => {
 			const lines =
 				index === 0 ? [task, 'Unrelated text'] : ['# Tasks', task];
 			readFile.mockResolvedValue(lines.join('\n'));
+			completeLines.mockResolvedValueOnce([
+				'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14\n' +
+					`${task.replace('- [ ]', '- [x]')} ✅ 2026-11-07`,
+			]);
 			await completeTask('Buy milk', 'tasksToday', '2026-11-07');
 			const expected = [...lines];
 			expected.splice(
@@ -225,6 +242,10 @@ describe('recurring task completion', () => {
 	it('does not duplicate completion or recurrence when the same request is retried', async () => {
 		let note = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07';
 		readFile.mockImplementation(async () => note);
+		completeLines.mockResolvedValueOnce([
+			'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14\n' +
+				'- [x] #todo Buy milk 🔁 every week 📅 2026-11-07 ✅ 2026-11-07',
+		]);
 		writeFile.mockImplementation(async (_path, content) => {
 			note = content;
 		});
@@ -454,12 +475,21 @@ describe('batch mutations and error reporting', () => {
 				'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-07',
 			].join('\n'),
 		);
+		const recurring =
+			'- [ ] #todo Buy milk 🔁 every week 📅 2026-11-14\n' +
+			'- [x] #todo Buy milk 🔁 every week 📅 2026-11-07 ✅ 2026-11-07';
+		completeLines.mockResolvedValueOnce([
+			recurring,
+			'* [x] #todo Buy bread 📅 2026-11-07 ✅ 2026-11-07',
+			recurring,
+		]);
 		const result = await completeTasks([
 			{ title: 'Buy milk', type: 'tasksToday', date: '2026-11-07' },
 			{ title: 'Buy bread', type: 'tasksToday', date: '2026-11-07' },
 		]);
 		expect(result.changedCount).toBe(3);
 		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(completeLines).toHaveBeenCalledTimes(1);
 		expect(writeFile).toHaveBeenCalledTimes(1);
 		const content = writeFile.mock.calls[0][1] as string;
 		expect((content.match(/📅 2026-11-14/g) ?? []).length).toBe(2);
@@ -511,6 +541,47 @@ describe('batch mutations and error reporting', () => {
 			status: 500,
 			details: { completedFiles: [], failedFile: MASTER_TASKLIST_PATH },
 		});
+	});
+
+	it('does not write master or shopping files when plugin transformation fails', async () => {
+		readFile.mockImplementation(async (file) =>
+			file === MASTER_TASKLIST_PATH
+				? '- [ ] #todo Buy milk 📅 2026-11-07'
+				: '- [ ] Bread',
+		);
+		const failure = new Error('Tasks plugin unavailable');
+		completeLines.mockRejectedValueOnce(failure);
+		await expect(
+			completeTasks([
+				{ title: 'Buy milk', type: 'tasksToday', date: '2026-11-07' },
+				{ title: 'Bread', type: 'grocery' },
+			]),
+		).rejects.toBe(failure);
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it('batches plugin completion across master and daily files using vault-relative paths', async () => {
+		readFile.mockImplementation(async (file) =>
+			file === MASTER_TASKLIST_PATH
+				? '- [ ] #todo Buy milk 📅 2026-11-07'
+				: '- [ ] #todo #daily Read 📅 2026-11-07',
+		);
+		await completeTasks([
+			{ title: 'Buy milk', type: 'tasksToday', date: '2026-11-07' },
+			{ title: 'Read', type: 'tasksHabits', date: '2026-11-07' },
+		]);
+		expect(completeLines).toHaveBeenCalledTimes(1);
+		expect(completeLines.mock.calls[0][0]).toEqual([
+			{
+				line: '- [ ] #todo Buy milk 📅 2026-11-07',
+				path: 'Master Task List.md',
+			},
+			{
+				line: '- [ ] #todo #daily Read 📅 2026-11-07',
+				path: 'Daily Notes/2026/Nov/2026-11-07.md',
+			},
+		]);
+		expect(writeFile).toHaveBeenCalledTimes(2);
 	});
 
 	it('reschedules exact fetched titles and dates, excluding prose, examples and completed tasks', async () => {
@@ -598,6 +669,16 @@ describe('01:00 local task-day boundary', () => {
 			code: 'EACCES',
 		});
 		expect(runFile).not.toHaveBeenCalled();
+	});
+
+	it('uses the previous day once for shopping completion before 01:00', async () => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-08T00:30:00'));
+		readFile.mockResolvedValue('- [ ] Milk');
+		await completeTask('Milk', 'grocery');
+		expect(writeFile).toHaveBeenCalledWith(
+			expect.any(String),
+			'- [x] Milk ✅ 2026-11-07',
+		);
 	});
 
 	it('creates a daily note using the configured Obsidian template', async () => {
