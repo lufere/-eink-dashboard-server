@@ -417,7 +417,9 @@ const completionPath = (type: string) => {
 		case 'tasksToday':
 			return MASTER_TASKLIST_PATH;
 		case 'tasksDailies':
+		case 'daily': // Existing frontend name for required daily tasks.
 		case 'tasksHabits':
+		case 'optional': // Existing frontend name for optional habits.
 		case 'calendar':
 			return getDailyNotePath();
 		case 'grocery':

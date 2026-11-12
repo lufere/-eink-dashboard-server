@@ -1,5 +1,9 @@
 # Task and note API
 
+For implementation in a separate MCP repository, also use the
+[MCP server handoff](mcp-server-handoff.md). Copy it together with this API contract
+and the [deferred improvements](deferred-public-release-improvements.md).
+
 All dates use `YYYY-MM-DD`. The local task day changes at **01:00**: at 00:59
 the service still uses the previous day's daily note, default task date, completion
 date and relative rescheduling base. Daily-note creation uses Obsidian's built-in
@@ -103,7 +107,9 @@ interpreted by the Tasks plugin on completion. Legacy rules embedded directly in
 
 Allowed types are `tasksToday` (master list), `tasksDailies`, `tasksHabits`,
 `calendar` (current task-day note), and `grocery`/`shopping`
-(`Shopping/Super.md`). Unknown types return HTTP 400.
+(`Shopping/Super.md`). The existing frontend names `daily` (alias for
+`tasksDailies`) and `optional` (alias for `tasksHabits`) are also supported.
+Unknown types return HTTP 400. Responses preserve the submitted type name.
 
 For regular tasks, the due date must match; omitting it defaults to the current
 task date. For shopping, omit `date` to match the exact title regardless of a due

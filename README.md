@@ -7,6 +7,8 @@ paths continue to work. Keep development dependencies installed for `ts-node`.
 See [task and note API](docs/task-api.md) for single-item and batch request formats,
 and [deferred improvements](docs/deferred-public-release-improvements.md) for
 features outside the personal-use scope.
+The [MCP server handoff](docs/mcp-server-handoff.md) describes how to build a
+separate HTTP MCP adapter for Pebble Index 01.
 
 ## Automatic startup on macOS
 

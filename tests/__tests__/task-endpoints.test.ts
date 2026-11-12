@@ -127,6 +127,43 @@ it('accepts a completion batch across master and shopping destinations', async (
 	expect(writeFile).toHaveBeenCalledTimes(2);
 });
 
+it.each(['daily', 'optional', 'tasksDailies', 'tasksHabits'])(
+	'completes an exact daily-note task using frontend type %s',
+	async (type) => {
+		const date = format(new Date(), 'yyyy-MM-dd');
+		const line = `> - [ ] #todo #daily Read 📅 ${date}`;
+		const similar = `> - [ ] #todo #daily Read more 📅 ${date}`;
+		readFile.mockResolvedValue(`${line}\n${line}\n${similar}`);
+		const response = await post('/complete-task', {
+			title: 'Read',
+			date,
+			type,
+		});
+		expect(response.status).toBe(200);
+		const result = await response.json();
+		expect(result.changedCount).toBe(2);
+		expect(result.updatedTasks).toEqual([
+			expect.objectContaining({ title: 'Read', date, type }),
+			expect.objectContaining({ title: 'Read', date, type }),
+		]);
+		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(readFile.mock.calls[0][0]).toContain('Daily Notes/');
+		expect(completeTaskLinesWithPlugin).toHaveBeenCalledTimes(1);
+		expect(completeTaskLinesWithPlugin).toHaveBeenCalledWith(
+			[
+				{ line, path: expect.stringContaining('Daily Notes/') },
+				{ line, path: expect.stringContaining('Daily Notes/') },
+			],
+			expect.any(Number),
+		);
+		expect(writeFile).toHaveBeenCalledTimes(1);
+		const output = writeFile.mock.calls[0][1].split('\n');
+		expect(output[0]).toContain('> - [x] #todo #daily Read');
+		expect(output[1]).toContain('> - [x] #todo #daily Read');
+		expect(output[2]).toBe(similar);
+	},
+);
+
 it('accepts a note batch and returns every inserted line', async () => {
 	const response = await post('/prepend-note', {
 		notes: [
