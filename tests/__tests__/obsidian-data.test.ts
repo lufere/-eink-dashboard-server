@@ -456,24 +456,151 @@ describe('rescheduling without a due date', () => {
 	});
 
 	it.each([
-		'- [ ] #todo Buy milk',
-		'- [ ] #todo Buy milk 📅 someday',
-		'- [ ] #todo Buy milk ⏳ 2026-11-07',
-	])('preserves the entire undated line: %s', async (undated) => {
-		const lines = [undated, '- [ ] #todo Other task 📅 2026-11-07'];
+		[1, '2026-11-08'],
+		[7, '2026-11-14'],
+		[30, '2026-12-07'],
+	] as const)(
+		'schedules a backlog task using the existing %i-day offset',
+		async (days, date) => {
+			readFile.mockResolvedValue('- [ ] #todo #bl Buy milk');
+			const result = await moveTasksForward(
+				[{ text: 'Buy milk', date: '' }],
+				days,
+			);
+			expect(result).toEqual({
+				updatedTasks: [{ title: 'Buy milk', date, previousDate: '' }],
+				changedCount: 1,
+				skippedTasks: [],
+			});
+			expect(writeFile).toHaveBeenCalledWith(
+				MASTER_TASKLIST_PATH,
+				`- [ ] #todo Buy milk 📅 ${date}`,
+			);
+		},
+	);
+
+	it('uses the current task day by default, including before the 01:00 cutoff', async () => {
+		jest.setSystemTime(new Date('2026-11-08T00:30:00'));
+		readFile.mockResolvedValue('- [ ] #todo #bl Buy milk');
+		const result = await moveTasksForward([{ text: 'Buy milk', date: '' }]);
+		expect(result.updatedTasks[0].date).toBe('2026-11-07');
+	});
+
+	it('schedules all exact undated duplicates, excluding other dates, similar titles, checked tasks and examples', async () => {
+		const lines = [
+			'---',
+			'- [ ] #todo #bl Buy milk',
+			'---',
+			'Buy milk',
+			'- [ ] #todo #bl Buy milk',
+			'> * [ ] #BL #todo Buy milk',
+			'- [ ] #todo #bl Buy milk chocolate',
+			'- [ ] #todo #bl Buy milk 📅 2026-11-09',
+			'- [x] #todo #bl Buy milk',
+			'```',
+			'- [ ] #todo #bl Buy milk',
+			'```',
+		];
 		readFile.mockResolvedValue(lines.join('\n'));
 		const result = await moveTasksForward(
 			[{ text: 'Buy milk', date: '' }],
+			undefined,
+			undefined,
+			'2026-11-21',
+		);
+		expect(result.changedCount).toBe(2);
+		expect(result.skippedTasks).toEqual([]);
+		const expected = [...lines];
+		expected[4] = '- [ ] #todo Buy milk 📅 2026-11-21';
+		expected[5] = '> * [ ] #todo Buy milk 📅 2026-11-21';
+		expect(writeFile).toHaveBeenCalledTimes(1);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			expected.join('\n'),
+		);
+	});
+
+	it('removes only standalone backlog tags, preserving recurrence, other dates, whitespace and nested tags', async () => {
+		readFile.mockResolvedValue(
+			'  2) [ ] #BL #todo Buy milk #bl/shopping #bl-other #bl 🔁 every week ⏳ 2026-11-10  \r\n',
+		);
+		await moveTasksForward(
+			[{ text: 'Buy milk', date: '' }],
+			undefined,
+			undefined,
+			'2026-11-21',
+		);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			'  2) [ ] #todo Buy milk #bl/shopping #bl-other 🔁 every week ⏳ 2026-11-10 📅 2026-11-21  \r\n',
+		);
+	});
+
+	it('keeps a block ID at the end of a newly dated task', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk #bl ^milk\n');
+		await moveTasksForward([{ text: 'Buy milk ^milk', date: '' }], 1);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			'- [ ] #todo Buy milk 📅 2026-11-08 ^milk\n',
+		);
+	});
+
+	it('removes a backlog tag from a dated task even when its date is already the target', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk #bl 📅 2026-11-08');
+		const result = await moveTasksForward(
+			[{ text: 'Buy milk', date: '2026-11-08' }],
 			1,
 		);
-		expect(result.changedCount).toBe(0);
+		expect(result.changedCount).toBe(1);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			'- [ ] #todo Buy milk 📅 2026-11-08',
+		);
+	});
+
+	it('reports missing selections while scheduling matched undated tasks', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk ⏳ 2026-11-07');
+		const missing = { text: 'Missing', date: '' };
+		const result = await moveTasksForward(
+			[{ text: 'Buy milk', date: '' }, missing],
+			1,
+		);
+		expect(result.changedCount).toBe(1);
+		expect(result.skippedTasks).toEqual([missing]);
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			'- [ ] #todo Buy milk ⏳ 2026-11-07 📅 2026-11-08',
+		);
+	});
+
+	it('does not write an already scheduled task without a backlog tag when the target date is unchanged', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Buy milk 📅 2026-11-08');
+		const result = await moveTasksForward(
+			[{ text: 'Buy milk', date: '2026-11-08' }],
+			1,
+		);
+		expect(result).toMatchObject({ changedCount: 0, skippedTasks: [] });
 		expect(writeFile).not.toHaveBeenCalled();
 	});
 
-	it('reschedules dated tasks in a mixed request while preserving undated tasks', async () => {
+	it.each(['- [ ] #todo Buy milk 📅 someday'])(
+		'skips a selection whose exact title does not match: %s',
+		async (undated) => {
+			const lines = [undated, '- [ ] #todo Other task 📅 2026-11-07'];
+			readFile.mockResolvedValue(lines.join('\n'));
+			const result = await moveTasksForward(
+				[{ text: 'Buy milk', date: '' }],
+				1,
+			);
+			expect(result.changedCount).toBe(0);
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('schedules undated tasks and reschedules dated tasks in the same request', async () => {
 		readFile.mockResolvedValue(
 			[
-				'- [ ] #todo Buy milk',
+				'- [ ] #todo #bl Buy milk',
 				'- [ ] #todo Buy bread 📅  2026-11-07',
 			].join('\n'),
 		);
@@ -487,7 +614,7 @@ describe('rescheduling without a due date', () => {
 		expect(writeFile).toHaveBeenCalledWith(
 			MASTER_TASKLIST_PATH,
 			[
-				'- [ ] #todo Buy milk',
+				'- [ ] #todo Buy milk 📅 2026-11-08',
 				'- [ ] #todo Buy bread 📅  2026-11-08',
 			].join('\n'),
 		);
@@ -872,12 +999,18 @@ describe('01:00 local task-day boundary', () => {
 		);
 	});
 
-	it('creates a daily note using the configured Obsidian template', async () => {
+	it.each([
+		'Templates/Daily_ES',
+		'Templates/Daily_ES.md',
+		'Templates/Daily_ES.MD',
+		'Templates/Personal/Daily_ES.md',
+		'Daily_ES',
+	])('creates a daily note using configured template %s', async (template) => {
 		jest.useFakeTimers().setSystemTime(new Date('2026-11-08T12:00:00'));
 		readFile
 			.mockRejectedValueOnce(readError('ENOENT'))
 			.mockResolvedValueOnce(
-				JSON.stringify({ template: 'Templates/Daily_ES' }),
+				JSON.stringify({ template }),
 			);
 		const result = await createDailyNote();
 		expect(result).toEqual({
@@ -890,7 +1023,7 @@ describe('01:00 local task-day boundary', () => {
 			'create',
 			'path=Daily Notes/2026/Nov/2026-11-08.md',
 			'open',
-			'template=Templates/Daily_ES',
+			'template=Daily_ES',
 		]);
 		expect(readFile).toHaveBeenCalledTimes(2);
 	});

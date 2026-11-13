@@ -76,7 +76,7 @@ one write request per item.
 | `find_tasks` | Optional `query`, `destinations`, `tags`, `dueFrom`, `dueTo`, `completed` | `/find-tasks`; forward filters unchanged. |
 | `create_tasks` | `tasks: [{ task, date?, tags?, recurrence? }]` | `/create-scheduled-task`; forward `{ tasks }`. |
 | `complete_tasks` | `tasks: [{ title, type, date? }]` | `/complete-task`; forward `{ tasks }` using search results. |
-| `reschedule_tasks` | `tasks: [{ text, date }]`, optional `daysFromToday` or `targetDate` | `/move-task-forward`; forward these fields. Master-list tasks only. |
+| `reschedule_tasks` | `tasks: [{ text, date }]`, optional `daysFromToday` or `targetDate` | `/move-task-forward`; forward these fields. Master-list tasks only. `date: ""` schedules an undated/backlog task and removes standalone `#bl`. |
 | `delete_tasks` | `tasks: [{ title, date }]` | `/delete-task`; forward `{ tasks }`. Master-list tasks only; `date: ""` selects undated tasks. |
 | `move_tasks_to_backlog` | `tasks: [{ title, date }]` | `/move-task-backlog`; forward `{ tasks }`. Pending dated master-list tasks only; removes the due date and ensures `#bl`. |
 | `add_shopping_items` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "grocery", textLine: items formatted as checkboxes, position }] }`. |
@@ -120,6 +120,10 @@ The underlying note endpoint stores supplied content verbatim.
 - For completion, forward `{ title, date, type }`. For master-list rescheduling,
   forward `{ text: title, date }` plus the target. Never send the new due date in
   place of the original selection date.
+- To schedule a backlog task, use its returned `date: ""` with the same
+  `reschedule_tasks` tool. The backend adds the chosen due date and removes
+  standalone `#bl`, preserving other tags and recurrence. Dated and undated
+  selections can share a batch; `daysFromToday` still supports the 1/7/30 buttons.
 - Exact duplicate titles on the same date should all be affected. The backend
   already does this. Task IDs and an extra routine confirmation step are not wanted.
 - Distinct matches such as `Buy milk` and `Buy milk chocolate` are different tasks.

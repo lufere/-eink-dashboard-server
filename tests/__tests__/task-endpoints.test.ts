@@ -293,6 +293,47 @@ it('accepts the recurrence field through the creation endpoint', async () => {
 	);
 });
 
+it('schedules a task returned to backlog using exact values from search', async () => {
+	let note = '- [ ] #todo Buy milk 🔁 every week 📅 2026-11-12\n';
+	readFile.mockImplementation(async () => note);
+	writeFile.mockImplementation(async (_file, content) => {
+		note = content;
+	});
+	const backlog = await post('/move-task-backlog', {
+		tasks: [{ title: 'Buy milk', date: '2026-11-12' }],
+	});
+	expect(backlog.status).toBe(200);
+	const search = await post('/find-tasks', {
+		destinations: ['master'],
+		tags: ['bl'],
+	});
+	const found = await search.json();
+	expect(found.count).toBe(1);
+	const { title, date } = found.tasks[0];
+	expect(date).toBe('');
+	const scheduled = await post('/move-task-forward', {
+		tasks: [{ text: title, date }],
+		targetDate: '2026-11-21',
+	});
+	expect(scheduled.status).toBe(200);
+	expect(await scheduled.json()).toMatchObject({
+		changedCount: 1,
+		updatedTasks: [
+			{ title: 'Buy milk', previousDate: '', date: '2026-11-21' },
+		],
+		skippedTasks: [],
+	});
+	expect(note).toBe('- [ ] #todo Buy milk 🔁 every week 📅 2026-11-21\n');
+	const backlogSearch = await post('/find-tasks', {
+		destinations: ['master'],
+		tags: ['bl'],
+	});
+	expect((await backlogSearch.json()).count).toBe(0);
+	expect(writeFile).toHaveBeenCalledTimes(2);
+	for (const [file] of writeFile.mock.calls)
+		expect(file).toBe(MASTER_TASKLIST_PATH);
+});
+
 it.each(['/move-task-forward', '/expired-task'])(
 	'accepts targetDate at %s',
 	async (route) => {

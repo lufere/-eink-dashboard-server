@@ -170,7 +170,7 @@ If a later group fails, the error reports the completed groups.
 }
 ```
 
-Matches exact parsed titles and due dates. Completed tasks, undated lines and
+Matches exact parsed titles and original due dates. Completed tasks and
 examples inside fenced code/frontmatter are excluded. `daysFromToday` is an
 integer relative to the current task day. The existing 1/7/30-day button requests
 keep the same behavior: today plus that many days, rather than the task's old due
@@ -188,6 +188,24 @@ Alternatively, replace `daysFromToday` with `targetDate`:
 `targetDate` must be a valid `YYYY-MM-DD` date. Send either option; supplying
 both, including `daysFromToday: 0`, returns HTTP 400. Omitting both preserves
 the existing default of moving tasks to the current task day.
+
+To schedule an undated/backlog task, pass its returned empty `date`:
+
+```json
+{
+  "tasks": [{ "text": "Buy milk", "date": "" }],
+  "targetDate": "2026-11-21"
+}
+```
+
+The server adds the due date and removes any standalone `#bl` tag
+(case-insensitive). Other tags, recurrence rules and checklist formatting are
+preserved; nested tags such as `#bl/shopping` remain. `daysFromToday` and the
+default current task day work for undated tasks too. A single batch can contain
+both dated and undated tasks. All exact undated duplicates are scheduled
+together; returned `previousDate` is `""` for those tasks. Scheduling also removes
+`#bl` from already-dated selections, even when the target date is unchanged.
+An undated task does not need a `#bl` tag to be scheduled.
 
 `POST /expired-task` accepts the same target choices:
 `{ "daysFromToday": 7 }` or `{ "targetDate": "2026-11-21" }`. It selects pending

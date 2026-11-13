@@ -356,7 +356,10 @@ export const moveTasksForward = async (
 		previousDate: string;
 	}[] = [];
 	const matched = new Set<number>();
-	for (const { index, line, task } of parseMarkdownTasks(tasks)) {
+	for (const { index, task } of parseMarkdownTasks(
+		tasks.map((line) => line.replace(/\r$/u, '')),
+	)) {
+		const line = tasks[index];
 		const selected = tasksToMove
 			.map((selection, selectionIndex) => ({ selection, selectionIndex }))
 			.filter(
@@ -364,12 +367,20 @@ export const moveTasksForward = async (
 					selection.text === task.title &&
 					selection.date === task.date,
 			);
-		if (!selected.length || !task.date || task.isComplete) continue;
+		if (!selected.length || task.isComplete) continue;
 		selected.forEach(({ selectionIndex }) => matched.add(selectionIndex));
-		if (task.date === newDate) continue;
-		newTasks[index] = line.replace(DATE_REGEX, (match) =>
-			match.replace(task.date, newDate),
-		);
+		const withoutBacklog = line.replace(/[ \t]+#bl(?=[ \t\r]|$)/giu, '');
+		// A newly inserted due date must precede a trailing Obsidian block ID.
+		const updated = task.date
+			? withoutBacklog.replace(DATE_REGEX, (match) =>
+					match.replace(task.date, newDate),
+				)
+			: withoutBacklog.replace(
+					/([ \t]+\^[A-Za-z0-9-]+)?([ \t]*\r?)$/u,
+					` 📅 ${newDate}$1$2`,
+				);
+		if (updated === line) continue;
+		newTasks[index] = updated;
 		updatedTasks.push({
 			title: task.title,
 			date: newDate,
@@ -585,7 +596,10 @@ export const createDailyNote = async () => {
 		),
 	);
 	const args = [`path=${vaultPath}`, 'open'];
-	if (settings.template) args.push(`template=${settings.template}`);
+	if (settings.template) {
+		const name = path.basename(settings.template).replace(/\.md$/i, '');
+		args.push(`template=${name}`);
+	}
 	await runObsidianCommand('create', args);
 	return { path: vaultPath, created: true };
 };
