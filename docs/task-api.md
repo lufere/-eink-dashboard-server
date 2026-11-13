@@ -12,11 +12,12 @@ template rendering.
 Task titles are case-sensitive exact matches against the parsed titles returned
 by the server. Markdown checkboxes, tags, date metadata and the custom
 morning/night/important icons are excluded from titles. Whitespace is normalized.
-All matching duplicates on the selected date are completed or moved together.
+All matching duplicates on the selected date are completed, moved or deleted
+together.
 
 The original single-item request bodies remain supported. Creation and completion
-also accept either a raw array or `{ "tasks": [...] }`. Note insertion accepts
-a raw array or `{ "notes": [...] }`.
+also accept either a raw array or `{ "tasks": [...] }`, as do deletion and backlog
+moves. Note insertion accepts a raw array or `{ "notes": [...] }`.
 
 ## Find tasks
 
@@ -193,6 +194,60 @@ the existing default of moving tasks to the current task day.
 overdue tasks and today's tasks past their morning/work cutoffs. Future-dated
 and undated tasks are never selected merely because they have those tags.
 
+## Delete tasks
+
+`POST /delete-task`
+
+```json
+{
+  "tasks": [
+    { "title": "Call the dentist", "date": "2026-11-12" },
+    { "title": "Unused idea", "date": "" }
+  ]
+}
+```
+
+Deletes matching task lines from `Master Task List.md` only. Supply the exact
+parsed `title` and original `date` returned by search or the dashboard. `date`
+is required; use `""` to select an undated task. Completed tasks can also be
+deleted. All exact duplicates with that title and date are removed, while other
+titles/dates, surrounding content and any child lines remain unchanged. This
+does not complete a task or generate its next recurring occurrence.
+
+Single objects and raw arrays are also accepted. Optional `type` must be
+`tasksToday`; daily-note, shopping and unknown types return HTTP 400. There is
+no configurable file path: this endpoint never reads or modifies daily notes.
+
+Returns `updatedTasks: [{ title, date }]` describing the removed lines and
+`changedCount`. All selections must resolve before saving; any missing selection
+returns HTTP 404 with `details.missingTasks`, leaving the file unchanged.
+
+## Move tasks to backlog
+
+`POST /move-task-backlog`
+
+```json
+{
+  "tasks": [{ "title": "Call the dentist", "date": "2026-11-12" }]
+}
+```
+
+Selects incomplete tasks in `Master Task List.md` using exact parsed title and
+original due date. Removes the `📅 YYYY-MM-DD` metadata and adds `#bl` if that
+standalone tag is absent (case-insensitive). Other tags, recurrence rules,
+checkbox formatting and other metadata are preserved. The task stays in place
+in the file and becomes undated. Existing `#bl/shopping` does not replace the
+standalone `#bl` tag. Completed and already-undated tasks cannot be moved.
+
+Supports the same single/batch request formats and optional `type: "tasksToday"`
+as deletion. `date` must be a non-empty valid `YYYY-MM-DD` date. All matching
+duplicates move together. Missing selections return HTTP 404 with
+`details.missingTasks` without saving a partial batch.
+
+Returns `updatedTasks: [{ title, date: "", previousDate, tags }]` and
+`changedCount`. Neither endpoint requires the Obsidian CLI or Tasks plugin;
+both read and save the master list directly.
+
 ## Results and failures
 
 Successful mutations return a message, `updatedTasks` and `changedCount`.
@@ -202,9 +257,9 @@ when it contains multiple lines. Rescheduling also returns `skippedTasks`.
 `POST /create-daily` returns `dailyNote: { path, created }` and opens that note.
 
 Failures return JSON `{ "error": "...", "details": ... }` with a non-success
-HTTP status: 400 for invalid input, 404 for unresolved completion selections,
-502 for CLI/plugin failures, or 500 for
-other server/I/O errors. The CLI wrapper also detects printed `Error:` responses
+HTTP status: 400 for invalid input, 404 for unresolved completion/deletion/backlog
+selections, 502 for CLI/plugin failures, or 500 for other server/I/O errors.
+The CLI wrapper also detects printed `Error:` responses
 when Obsidian exits with code zero. No automatic retries are added.
 
 CLI commands explicitly target `Synced Vault`. Set `OBSIDIAN_VAULT` or

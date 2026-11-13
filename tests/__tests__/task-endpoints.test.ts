@@ -9,6 +9,8 @@ import { expiredTaskPost } from '../../src/controller/expired-task';
 import { createDailyNotePost } from '../../src/controller/create-daily';
 import { moveTaskForwardPost } from '../../src/controller/move-task-forward';
 import { findTasksPost } from '../../src/controller/find-tasks';
+import { deleteTaskPost } from '../../src/controller/delete-task';
+import { moveTaskBacklogPost } from '../../src/controller/move-task-backlog';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
 import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
@@ -42,6 +44,8 @@ beforeAll(async () => {
 	app.post('/create-daily', createDailyNotePost);
 	app.post('/move-task-forward', moveTaskForwardPost);
 	app.post('/find-tasks', findTasksPost);
+	app.post('/delete-task', deleteTaskPost);
+	app.post('/move-task-backlog', moveTaskBacklogPost);
 	app.use(errorHandler);
 	await new Promise<void>((resolve, reject) => {
 		server = app.listen(0, '127.0.0.1', () => resolve());
@@ -81,6 +85,58 @@ const post = (route: string, body: unknown) =>
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
 	});
+
+describe.each(['/delete-task', '/move-task-backlog'])('%s', (route) => {
+	it.each([
+		{ title: 'Milk', date: '2026-11-12' },
+		[{ title: 'Milk', date: '2026-11-12' }],
+		{ tasks: [{ title: 'Milk', date: '2026-11-12' }] },
+	])('accepts single and batch requests: %j', async (body) => {
+		readFile.mockResolvedValue('- [ ] #todo Milk 📅 2026-11-12\n');
+		const response = await post(route, body);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			changedCount: 1,
+			updatedTasks: [{ title: 'Milk' }],
+		});
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			route === '/delete-task' ? '' : '- [ ] #bl #todo Milk\n',
+		);
+	});
+
+	it('rejects daily-note types without reading any files', async () => {
+		const response = await post(route, {
+			title: 'Milk',
+			date: '2026-11-12',
+			type: 'daily',
+		});
+		expect(response.status).toBe(400);
+		expect(readFile).not.toHaveBeenCalled();
+	});
+
+	it('reports missing selections and leaves the master list unchanged', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Milk 📅 2026-11-12');
+		const response = await post(route, {
+			title: 'Milk chocolate',
+			date: '2026-11-12',
+		});
+		expect(response.status).toBe(404);
+		expect((await response.json()).details.missingTasks).toHaveLength(1);
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it('returns save failures as JSON errors', async () => {
+		readFile.mockResolvedValue('- [ ] #todo Milk 📅 2026-11-12');
+		writeFile.mockRejectedValue(new Error('Disk full'));
+		const response = await post(route, {
+			title: 'Milk',
+			date: '2026-11-12',
+		});
+		expect(response.status).toBe(500);
+		expect((await response.json()).error).toBe('Disk full');
+	});
+});
 
 it.each([
 	{ task: 'Milk', date: '2026-11-07' },
@@ -185,15 +241,18 @@ it('returns a JSON 400 for an unknown type without reading a daily note', async 
 	expect(readFile).not.toHaveBeenCalled();
 });
 
-it.each(['/create-scheduled-task', '/complete-task', '/prepend-note'])(
-	'rejects empty batches at %s',
-	async (route) => {
-		const response = await post(route, []);
-		expect(response.status).toBe(400);
-		expect(runFile).not.toHaveBeenCalled();
-		expect(writeFile).not.toHaveBeenCalled();
-	},
-);
+it.each([
+	'/create-scheduled-task',
+	'/complete-task',
+	'/prepend-note',
+	'/delete-task',
+	'/move-task-backlog',
+])('rejects empty batches at %s', async (route) => {
+	const response = await post(route, []);
+	expect(response.status).toBe(400);
+	expect(runFile).not.toHaveBeenCalled();
+	expect(writeFile).not.toHaveBeenCalled();
+});
 
 it.each(['/expired-task', '/create-daily'])(
 	'returns a failure status instead of a success message at %s',

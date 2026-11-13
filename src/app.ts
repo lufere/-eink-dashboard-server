@@ -16,6 +16,8 @@ import { moveTaskForwardPost } from './controller/move-task-forward';
 import { prependNotePost } from './controller/prepend-note';
 import { errorHandler } from './utils/http-error';
 import { findTasksPost } from './controller/find-tasks';
+import { deleteTaskPost } from './controller/delete-task';
+import { moveTaskBacklogPost } from './controller/move-task-backlog';
 
 var cors = require('cors');
 const cron = require('node-cron');
@@ -52,6 +54,8 @@ app.post('/create-daily', createDailyNotePost);
 
 app.post('/create-scheduled-task', createScheduledTaskPost);
 app.post('/move-task-forward', moveTaskForwardPost);
+app.post('/delete-task', deleteTaskPost);
+app.post('/move-task-backlog', moveTaskBacklogPost);
 
 app.post('/prepend-note', prependNotePost);
 
