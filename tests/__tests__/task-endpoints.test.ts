@@ -138,6 +138,40 @@ describe.each(['/delete-task', '/move-task-backlog'])('%s', (route) => {
 	});
 });
 
+it('moves an unclassified undated task into backlog and returns it from backlog search', async () => {
+	let note = '- [ ] #todo Milk\n- [ ] #todo Milk chocolate\n';
+	readFile.mockImplementation(async () => note);
+	writeFile.mockImplementation(async (_file, content) => {
+		note = content;
+	});
+	const request = { title: 'Milk', date: '' };
+	const response = await post('/move-task-backlog', request);
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		changedCount: 1,
+		updatedTasks: [
+			{ title: 'Milk', date: '', previousDate: '', tags: ['bl', 'todo'] },
+		],
+	});
+	const search = await post('/find-tasks', {
+		destinations: ['master'],
+		tags: ['bl'],
+	});
+	expect(await search.json()).toMatchObject({
+		count: 1,
+		tasks: [{ title: 'Milk', date: '' }],
+	});
+	expect(note).toBe('- [ ] #bl #todo Milk\n- [ ] #todo Milk chocolate\n');
+	const repeated = await post('/move-task-backlog', request);
+	expect(repeated.status).toBe(200);
+	expect(await repeated.json()).toMatchObject({
+		changedCount: 0,
+		updatedTasks: [],
+	});
+	expect(writeFile).toHaveBeenCalledTimes(1);
+	expect(writeFile.mock.calls[0][0]).toBe(MASTER_TASKLIST_PATH);
+});
+
 it.each([
 	{ task: 'Milk', date: '2026-11-07' },
 	[

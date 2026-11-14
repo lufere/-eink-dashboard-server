@@ -246,7 +246,10 @@ returns HTTP 404 with `details.missingTasks`, leaving the file unchanged.
 
 ```json
 {
-  "tasks": [{ "title": "Call the dentist", "date": "2026-11-12" }]
+  "tasks": [
+    { "title": "Call the dentist", "date": "2026-11-12" },
+    { "title": "Unclassified task", "date": "" }
+  ]
 }
 ```
 
@@ -255,16 +258,21 @@ original due date. Removes the `📅 YYYY-MM-DD` metadata and adds `#bl` if that
 standalone tag is absent (case-insensitive). Other tags, recurrence rules,
 checkbox formatting and other metadata are preserved. The task stays in place
 in the file and becomes undated. Existing `#bl/shopping` does not replace the
-standalone `#bl` tag. Completed and already-undated tasks cannot be moved.
+standalone `#bl` tag. Completed tasks cannot be moved. An undated task selected
+with `date: ""` receives the tag without needing a due date first. A task already
+undated and tagged `#bl` succeeds without changing or rewriting it.
 
 Supports the same single/batch request formats and optional `type: "tasksToday"`
-as deletion. `date` must be a non-empty valid `YYYY-MM-DD` date. All matching
+as deletion. `date` is required: supply the original valid `YYYY-MM-DD` date or
+`""` for an undated task. Dated and undated tasks can share a batch. All matching
 duplicates move together. Missing selections return HTTP 404 with
 `details.missingTasks` without saving a partial batch.
 
 Returns `updatedTasks: [{ title, date: "", previousDate, tags }]` and
-`changedCount`. Neither endpoint requires the Obsidian CLI or Tasks plugin;
-both read and save the master list directly.
+`changedCount`. Only changed lines appear in `updatedTasks` and count toward
+`changedCount`; an already-backlogged task contributes zero. `previousDate` is
+`""` when moving an undated task. Neither endpoint requires the Obsidian CLI or
+Tasks plugin; both read and save the master list directly.
 
 ## Results and failures
 

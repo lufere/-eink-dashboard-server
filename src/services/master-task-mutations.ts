@@ -22,8 +22,7 @@ const mutateMasterTasks = async (
 	requireBatch(selections);
 	for (const selection of selections) {
 		requireString(selection.title, 'Task title');
-		if (operation === 'backlog' || selection.date !== '')
-			requireDate(selection.date);
+		if (selection.date !== '') requireDate(selection.date);
 		if (selection.type !== undefined && selection.type !== 'tasksToday')
 			throw new HttpError(
 				400,
@@ -63,6 +62,7 @@ const mutateMasterTasks = async (
 		// Put the tag before any recurrence rule or block ID, preserving their syntax.
 		if (!task.tags.includes('bl'))
 			replacement = replacement.replace(/\[ \]\s+/u, '$&#bl ');
+		if (replacement === line) continue;
 		replacements.set(
 			index,
 			replacement + (lines[index].match(/\r?\n$/u)?.[0] ?? ''),
@@ -92,7 +92,7 @@ const mutateMasterTasks = async (
 			return replacement === null ? [] : [replacement!];
 		})
 		.join('');
-	await fs.writeFile(MASTER_TASKLIST_PATH, content);
+	if (updatedTasks.length) await fs.writeFile(MASTER_TASKLIST_PATH, content);
 	return { updatedTasks, changedCount: updatedTasks.length };
 };
 

@@ -78,7 +78,7 @@ one write request per item.
 | `complete_tasks` | `tasks: [{ title, type, date? }]` | `/complete-task`; forward `{ tasks }` using search results. |
 | `reschedule_tasks` | `tasks: [{ text, date }]`, optional `daysFromToday` or `targetDate` | `/move-task-forward`; forward these fields. Master-list tasks only. `date: ""` schedules an undated/backlog task and removes standalone `#bl`. |
 | `delete_tasks` | `tasks: [{ title, date }]` | `/delete-task`; forward `{ tasks }`. Master-list tasks only; `date: ""` selects undated tasks. |
-| `move_tasks_to_backlog` | `tasks: [{ title, date }]` | `/move-task-backlog`; forward `{ tasks }`. Pending dated master-list tasks only; removes the due date and ensures `#bl`. |
+| `move_tasks_to_backlog` | `tasks: [{ title, date }]` | `/move-task-backlog`; forward `{ tasks }`. Pending master-list tasks only; removes any due date and ensures `#bl`. `date: ""` selects an undated task. Already-backlogged tasks succeed with no change. |
 | `add_shopping_items` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "grocery", textLine: items formatted as checkboxes, position }] }`. |
 | `add_ideas` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "ideas", textLine: items formatted as bullets, position }] }`. |
 | `rollover_expired_tasks` (optional) | Optional `daysFromToday` or `targetDate` | `/expired-task`; affects all pending expired tasks, not an explicitly selected subset. |

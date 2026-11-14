@@ -231,16 +231,98 @@ describe.each([
 	});
 });
 
-it('rejects undated backlog selections and never reopens completed tasks', async () => {
-	await expect(
-		moveTasksToBacklog([{ ...selection, date: '' }]),
-	).rejects.toMatchObject({ status: 400 });
-	expect(readFile).not.toHaveBeenCalled();
-	readFile.mockResolvedValue(
-		'- [x] #todo Buy milk 📅 2026-11-12 ✅ 2026-11-12',
+it.each([
+	['2026-11-12', '- [x] #todo Buy milk 📅 2026-11-12 ✅ 2026-11-12'],
+	['', '- [x] #todo Buy milk ✅ 2026-11-12'],
+])(
+	'never reopens completed tasks selected with date %s',
+	async (date, line) => {
+		readFile.mockResolvedValue(line);
+		await expect(
+			moveTasksToBacklog([{ ...selection, date }]),
+		).rejects.toMatchObject({
+			status: 404,
+		});
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);
+
+it('backlogs dated and undated tasks together, handling exact duplicates and preserving recurrence and unrelated lines', async () => {
+	const lines = [
+		'- [ ] #todo Buy milk',
+		'> * [ ] #todo Buy milk',
+		'- [ ] #todo Buy milk chocolate',
+		'- [ ] #todo Buy milk 📅 2026-11-13',
+		'- [X] #todo Buy milk',
+		'- [ ] #todo Read 🔁 every week 📅 2026-11-12',
+		'- [ ] #todo Already #bl',
+		'```',
+		'- [ ] #todo Buy milk',
+		'```',
+		'',
+	];
+	readFile.mockResolvedValue(lines.join('\n'));
+	const result = await moveTasksToBacklog([
+		{ ...selection, date: '' },
+		{ title: 'Read', date: selection.date },
+		{ title: 'Already', date: '' },
+	]);
+	expect(result).toEqual({
+		changedCount: 3,
+		updatedTasks: [
+			{
+				title: 'Buy milk',
+				date: '',
+				previousDate: '',
+				tags: ['bl', 'todo'],
+			},
+			{
+				title: 'Buy milk',
+				date: '',
+				previousDate: '',
+				tags: ['bl', 'todo'],
+			},
+			{
+				title: 'Read',
+				date: '',
+				previousDate: selection.date,
+				tags: ['bl', 'todo'],
+			},
+		],
+	});
+	const expected = [...lines];
+	expected[0] = '- [ ] #bl #todo Buy milk';
+	expected[1] = '> * [ ] #bl #todo Buy milk';
+	expected[5] = '- [ ] #bl #todo Read 🔁 every week';
+	expect(writeFile).toHaveBeenCalledTimes(1);
+	expect(writeFile).toHaveBeenCalledWith(
+		MASTER_TASKLIST_PATH,
+		expected.join('\n'),
 	);
-	await expect(moveTasksToBacklog([selection])).rejects.toMatchObject({
+});
+
+it.each(['#bl', '#BL'])(
+	'returns success without rewriting an undated task already tagged %s',
+	async (tag) => {
+		readFile.mockResolvedValue(`- [ ] #todo Buy milk ${tag}\r\n`);
+		await expect(
+			moveTasksToBacklog([{ ...selection, date: '' }]),
+		).resolves.toEqual({
+			updatedTasks: [],
+			changedCount: 0,
+		});
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);
+
+it('does not save an undated backlog batch if another selection is missing', async () => {
+	readFile.mockResolvedValue('- [ ] #todo Buy milk');
+	const missing = { title: 'Missing', date: '' };
+	await expect(
+		moveTasksToBacklog([{ ...selection, date: '' }, missing]),
+	).rejects.toMatchObject({
 		status: 404,
+		details: { missingTasks: [missing] },
 	});
 	expect(writeFile).not.toHaveBeenCalled();
 });
