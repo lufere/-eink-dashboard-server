@@ -3,6 +3,7 @@ import path from 'path';
 import { FILE_PATHS } from '../constants/File-path-mappings';
 import { ROUTE_TO_OBSIDIAN } from '../constants/constants';
 import {
+	markTaskDone,
 	parseMarkdownTasks,
 	parseTaskLine,
 	toChecklistContent,
@@ -18,12 +19,12 @@ export const GIRLFRIEND_TYPES = [
 ] as const;
 export type GirlfriendType = (typeof GIRLFRIEND_TYPES)[number];
 
-const requireType = (value: unknown): GirlfriendType => {
-	const type = requireString(value, 'type').trim().toLowerCase();
+const requireType = (value: unknown, name = 'type'): GirlfriendType => {
+	const type = requireString(value, name).trim().toLowerCase();
 	if (!GIRLFRIEND_TYPES.includes(type as GirlfriendType))
 		throw new HttpError(
 			400,
-			'type must be restaurant, activity, travel or other',
+			`${name} must be restaurant, activity, travel or other`,
 		);
 	return type as GirlfriendType;
 };
@@ -98,6 +99,29 @@ const readCategory = async (type: GirlfriendType) => {
 	return { file, content, lines, start, end };
 };
 
+const appendToCategory = (
+	{
+		content,
+		lines,
+		start,
+		end,
+	}: { content: string; lines: string[]; start: number; end: number },
+	markdown: string[],
+) => {
+	const newline = content.includes('\r\n') ? '\r\n' : '\n';
+	let insertAt = end;
+	while (insertAt > start && !lines[insertAt - 1].trim()) insertAt--;
+	const before = lines.slice(0, insertAt).join('');
+	const after = lines.slice(insertAt).join('');
+	return (
+		before +
+		(before.endsWith('\n') ? '' : newline) +
+		markdown.join(newline) +
+		(after || content.endsWith('\n') ? newline : '') +
+		after
+	);
+};
+
 export const getGirlfriendIdeas = async (value: unknown) => {
 	const type = requireType(value);
 	const { lines, start, end } = await readCategory(type);
@@ -123,18 +147,87 @@ export const addGirlfriendIdeas = async (value: unknown, input: unknown) => {
 		);
 		return { title: parseTaskLine(markdown)!.title, markdown };
 	});
-	const { file, content, lines, start, end } = await readCategory(type);
-	const newline = content.includes('\r\n') ? '\r\n' : '\n';
-	let insertAt = end;
-	while (insertAt > start && !lines[insertAt - 1].trim()) insertAt--;
-	const before = lines.slice(0, insertAt).join('');
-	const after = lines.slice(insertAt).join('');
-	const result =
-		before +
-		(before.endsWith('\n') ? '' : newline) +
-		items.map((item) => item.markdown).join(newline) +
-		(after || content.endsWith('\n') ? newline : '') +
-		after;
-	await fs.writeFile(file, result);
+	const note = await readCategory(type);
+	const result = appendToCategory(
+		note,
+		items.map((item) => item.markdown),
+	);
+	await fs.writeFile(note.file, result);
+	return { type, items, changedCount: items.length };
+};
+
+export const reclassifyGirlfriendIdea = async (
+	value: unknown,
+	taskValue: unknown,
+	targetValue: unknown,
+) => {
+	const type = requireType(value);
+	const targetType = requireType(targetValue, 'targetType');
+	const title = requireString(taskValue, 'task');
+	if (/[\r\n]/u.test(title))
+		throw new HttpError(400, 'task must be a single-line exact title');
+	const note = await readCategory(type);
+	const plainLines = note.lines.map((line) => line.replace(/\r?\n$/u, ''));
+	// Resolve both headings and the selection before saving anything.
+	categoryBounds(plainLines, targetType);
+	const matches = parseMarkdownTasks(
+		plainLines.slice(note.start, note.end),
+	).filter(({ task }) => !task.isComplete && task.title === title);
+	if (!matches.length)
+		throw new HttpError(
+			404,
+			'Could not find an unchecked girlfriend idea with this task and type',
+		);
+	if (type === targetType)
+		return { type, previousType: type, items: [], changedCount: 0 };
+	const removed = new Set(matches.map(({ index }) => note.start + index));
+	const lines = note.lines.filter((_line, index) => !removed.has(index));
+	const bounds = categoryBounds(
+		lines.map((line) => line.replace(/\r?\n$/u, '')),
+		targetType,
+	);
+	const items = matches.map(({ line, task }) => ({
+		title: task.title,
+		markdown: line,
+	}));
+	const result = appendToCategory(
+		{ ...note, lines, ...bounds },
+		items.map((item) => item.markdown),
+	);
+	await fs.writeFile(note.file, result);
+	return {
+		type: targetType,
+		previousType: type,
+		items,
+		changedCount: items.length,
+	};
+};
+
+export const completeGirlfriendIdea = async (
+	value: unknown,
+	taskValue: unknown,
+) => {
+	const type = requireType(value);
+	const title = requireString(taskValue, 'task');
+	if (/[\r\n]/u.test(title))
+		throw new HttpError(400, 'task must be a single-line exact title');
+	const note = await readCategory(type);
+	const matches = parseMarkdownTasks(
+		note.lines
+			.slice(note.start, note.end)
+			.map((line) => line.replace(/\r?\n$/u, '')),
+	).filter(({ task }) => !task.isComplete && task.title === title);
+	if (!matches.length)
+		throw new HttpError(
+			404,
+			'Could not find an unchecked girlfriend idea with this task and type',
+		);
+	const items = matches.map(({ index, line, task }) => {
+		const offset = note.start + index;
+		note.lines[offset] =
+			markTaskDone(line) + note.lines[offset].slice(line.length);
+		return { title: task.title, markdown: markTaskDone(line) };
+	});
+	await fs.writeFile(note.file, note.lines.join(''));
 	return { type, items, changedCount: items.length };
 };

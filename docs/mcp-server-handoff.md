@@ -67,8 +67,9 @@ calls; those behaviors have not been verified for this integration.
 ## Tool definitions and HTTP mappings
 
 Use structured tool inputs with clear descriptions and validated arrays. All
-listed backend mutations and task search use POST with `Content-Type: application/json`;
-Girlfriend category reads use GET with a `type` query parameter. Preserve
+task search and most backend mutations use POST with `Content-Type: application/json`;
+Girlfriend category reads use GET with a `type` query parameter and reclassification
+uses PATCH with a JSON body. Preserve
 batching: one tool call should normally issue one backend mutation request, not
 one write request per item.
 
@@ -84,6 +85,7 @@ one write request per item.
 | `add_ideas` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "ideas", textLine: items, position }] }`; backend creates checklist items. |
 | `add_girlfriend_ideas` | `type: "restaurant" or "activity" or "travel" or "other"`, `items: string[]` | POST `/girlfriend-ideas`; forward `{ type, items }`. Appends unchecked items under the category's H2 heading. |
 | `get_girlfriend_ideas` | Same required `type` enum | GET `/girlfriend-ideas?type=...`; returns only unchecked items from that category. |
+| `reclassify_girlfriend_idea` | `task: string`, source `type`, `targetType` (same category enum) | PATCH `/girlfriend-ideas`; forward these fields. Moves exact unchecked matches from the source to the target category. |
 | `rollover_expired_tasks` (optional) | Optional `daysFromToday` or `targetDate` | `/expired-task`; affects all pending expired tasks, not an explicitly selected subset. |
 
 Mark `find_tasks` and `get_girlfriend_ideas` read-only. All other tools mutate data. Do not promise mutation
@@ -135,6 +137,14 @@ Use its returned `textLine` values as the actual inserted Markdown.
   part of `find_tasks` and there is no completion tool for this note yet.
   After an uncertain capture response, read the same category before deciding
   whether anything needs repeating; never retry additions automatically.
+- Correct a Girlfriend idea's category with `reclassify_girlfriend_idea`.
+  Read its source category and reuse the exact returned `title` as `task`.
+  `type` is the current category and `targetType` is the corrected category.
+  No task ID or routine confirmation step is needed. All exact unchecked
+  duplicates in that source category move together; checked items remain.
+  Report actual `changedCount`, including zero when the item is already in the
+  target category. After an uncertain move, read both source and target categories
+  before deciding what happened; do not automatically repeat the mutation.
 
 - Search existing tasks before completion or selected-task rescheduling. Search
   supports partial, case-insensitive title text; mutations require exact titles

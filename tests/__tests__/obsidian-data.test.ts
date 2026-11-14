@@ -1034,3 +1034,63 @@ describe('01:00 local task-day boundary', () => {
 		expect(readFile).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe('undated master-list completion', () => {
+	beforeEach(() => {
+		jest.useFakeTimers().setSystemTime(new Date('2026-11-08T12:00:00'));
+	});
+
+	it.each(['', ' #bl'])(
+		'completes an exact undated master-list task with suffix %s without scheduling it',
+		async (suffix) => {
+			const lines = [
+				`- [ ] #todo Buy milk${suffix}`,
+				'- [ ] #todo Buy milk 📅 2026-11-08',
+				'- [ ] #todo Buy milk chocolate',
+				'- [x] #todo Buy milk ✅ 2026-11-07',
+			];
+			readFile.mockResolvedValue(lines.join('\n'));
+			const result = await completeTasks([
+				{ title: 'Buy milk', date: '', type: 'tasksToday' },
+			]);
+			expect(result.changedCount).toBe(1);
+			expect(result.updatedTasks[0]).toMatchObject({
+				title: 'Buy milk',
+				date: '',
+			});
+			expect(writeFile).toHaveBeenCalledWith(
+				MASTER_TASKLIST_PATH,
+				[
+					`- [x] #todo Buy milk${suffix} ✅ 2026-11-08`,
+					...lines.slice(1),
+				].join('\n'),
+			);
+			expect(completeLines).toHaveBeenCalledWith(
+				[{ path: 'Master Task List.md', line: lines[0] }],
+				expect.any(Number),
+			);
+		},
+	);
+
+	it('keeps omitted-date completion scoped to the current task day', async () => {
+		readFile.mockResolvedValue(
+			'- [ ] #todo Buy milk\n- [ ] #todo Buy milk 📅 2026-11-08',
+		);
+		await completeTask('Buy milk', 'tasksToday');
+		expect(writeFile).toHaveBeenCalledWith(
+			MASTER_TASKLIST_PATH,
+			'- [ ] #todo Buy milk\n- [x] #todo Buy milk 📅 2026-11-08 ✅ 2026-11-08',
+		);
+	});
+
+	it.each(['tasksDailies', 'tasksHabits', 'daily', 'optional'])(
+		'still requires dates for %s completion',
+		async (type) => {
+			await expect(
+				completeTask('Buy milk', type, ''),
+			).rejects.toMatchObject({ status: 400 });
+			expect(readFile).not.toHaveBeenCalled();
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+});

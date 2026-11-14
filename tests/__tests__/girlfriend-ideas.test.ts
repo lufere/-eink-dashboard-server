@@ -4,8 +4,10 @@ import { FILE_PATHS } from '../../src/constants/File-path-mappings';
 import { ROUTE_TO_OBSIDIAN } from '../../src/constants/constants';
 import {
 	addGirlfriendIdeas,
+	completeGirlfriendIdea,
 	getGirlfriendIdeas,
 	GIRLFRIEND_TYPES,
+	reclassifyGirlfriendIdea,
 } from '../../src/services/girlfriend-ideas';
 
 jest.mock('fs', () => ({
@@ -178,4 +180,213 @@ it('reports a missing note and preserves other read/save failures', async () => 
 	readFile.mockResolvedValue(note);
 	writeFile.mockRejectedValue(error);
 	await expect(addGirlfriendIdeas('other', 'Idea')).rejects.toBe(error);
+});
+
+describe('reclassifying girlfriend ideas', () => {
+	it.each([
+		['restaurant', 'travel', 'Café Roma'],
+		['other', 'activity', 'Make a photo album'],
+		['activity', 'other', 'Painting class'],
+		['travel', 'restaurant', 'Kyoto'],
+	])(
+		'moves %s to %s with one read and one save',
+		async (type, targetType, task) => {
+			let content = note;
+			readFile.mockImplementation(async () => content);
+			writeFile.mockImplementation(async (_file, updated) => {
+				content = updated;
+			});
+			const result = await reclassifyGirlfriendIdea(
+				type,
+				task,
+				targetType,
+			);
+			expect(result).toEqual({
+				type: targetType,
+				previousType: type,
+				changedCount: 1,
+				items: [{ title: task, markdown: `- [ ] ${task}` }],
+			});
+			expect(readFile).toHaveBeenCalledTimes(1);
+			expect(writeFile).toHaveBeenCalledTimes(1);
+			expect(writeFile.mock.calls[0][0]).toBe(file);
+			expect(
+				(await getGirlfriendIdeas(type)).items.some(
+					(item) => item.title === task,
+				),
+			).toBe(false);
+			expect((await getGirlfriendIdeas(targetType)).items.at(-1)).toEqual(
+				{ title: task, markdown: `- [ ] ${task}` },
+			);
+		},
+	);
+
+	it('moves exact unchecked duplicates while preserving their Markdown, checked tasks, other titles and fenced examples', async () => {
+		readFile.mockResolvedValue(
+			'## Restaurant\n- [ ] Bowling\n\n## Activity\n- [ ] Bowling alley\n> * [ ] Bowling #local\n- [x] Bowling\n```\n- [ ] Bowling\n```\n- [ ] Bowling\n\n## Travel\n\n## Other\n- [ ] Existing\n',
+		);
+		const result = await reclassifyGirlfriendIdea(
+			'ACTIVITY',
+			'Bowling',
+			'Other',
+		);
+		expect(result.changedCount).toBe(2);
+		expect(writeFile).toHaveBeenCalledWith(
+			file,
+			'## Restaurant\n- [ ] Bowling\n\n## Activity\n- [ ] Bowling alley\n- [x] Bowling\n```\n- [ ] Bowling\n```\n\n## Travel\n\n## Other\n- [ ] Existing\n> * [ ] Bowling #local\n- [ ] Bowling\n',
+		);
+	});
+
+	it('preserves CRLF and appends to an empty final category without a trailing newline', async () => {
+		readFile.mockResolvedValue(
+			'## Activity\r\n- [ ] Painting #local\r\n\r\n## Other',
+		);
+		await reclassifyGirlfriendIdea('activity', 'Painting', 'other');
+		expect(writeFile).toHaveBeenCalledWith(
+			file,
+			'## Activity\r\n\r\n## Other\r\n- [ ] Painting #local',
+		);
+	});
+
+	it('returns zero changes without writing when the selected task is already in the target type', async () => {
+		await expect(
+			reclassifyGirlfriendIdea('Activity', 'Painting class', 'activity'),
+		).resolves.toEqual({
+			type: 'activity',
+			previousType: 'activity',
+			items: [],
+			changedCount: 0,
+		});
+		expect(writeFile).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		'Painting',
+		'painting class',
+		'Finished activity',
+		'Painting class ',
+	])(
+		'rejects a missing, partial, checked or nonexact title: %s',
+		async (task) => {
+			await expect(
+				reclassifyGirlfriendIdea('activity', task, 'other'),
+			).rejects.toMatchObject({ status: 404 });
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		[undefined, 'Painting', 'other'],
+		['activity', undefined, 'other'],
+		['activity', '', 'other'],
+		['activity', 'Painting\nOther', 'other'],
+		['activity', 'Painting', undefined],
+		['activity', 'Painting', 'invalid'],
+	])(
+		'validates all identifiers and the target before any file access',
+		async (type, task, target) => {
+			await expect(
+				reclassifyGirlfriendIdea(type, task, target),
+			).rejects.toMatchObject({ status: 400 });
+			expect(readFile).not.toHaveBeenCalled();
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		['## Activity\n- [ ] Painting\n', 404],
+		['## Other\n', 404],
+		['## Activity\n- [ ] Painting\n## Other\n## Other\n', 409],
+		['## Activity\n- [ ] Painting\n## Activity\n## Other\n', 409],
+	])(
+		'does not remove the source item when either heading is missing or duplicated',
+		async (content, status) => {
+			readFile.mockResolvedValue(content);
+			await expect(
+				reclassifyGirlfriendIdea('activity', 'Painting', 'other'),
+			).rejects.toMatchObject({ status });
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('surfaces read and save errors', async () => {
+		const error = new Error('Disk failure');
+		readFile.mockRejectedValue(error);
+		await expect(
+			reclassifyGirlfriendIdea('activity', 'Painting class', 'other'),
+		).rejects.toBe(error);
+		expect(writeFile).not.toHaveBeenCalled();
+		readFile.mockResolvedValue(note);
+		writeFile.mockRejectedValue(error);
+		await expect(
+			reclassifyGirlfriendIdea('activity', 'Painting class', 'other'),
+		).rejects.toBe(error);
+	});
+});
+
+describe('completing girlfriend ideas', () => {
+	it('completes exact unchecked duplicates only in the selected category, preserving metadata, examples and line endings', async () => {
+		const content =
+			'## Restaurant\r\n- [ ] Bowling\r\n## Activity\r\n> * [ ] Bowling #local\r\n- [ ] Bowling alley\r\n- [x] Bowling\r\n```\r\n- [ ] Bowling\r\n```\r\n- [ ] Bowling\r\n## Travel\r\n## Other';
+		readFile.mockResolvedValue(content);
+		const result = await completeGirlfriendIdea(' ACTIVITY ', 'Bowling');
+		expect(result).toEqual({
+			type: 'activity',
+			changedCount: 2,
+			items: [
+				{ title: 'Bowling', markdown: '> * [x] Bowling #local' },
+				{ title: 'Bowling', markdown: '- [x] Bowling' },
+			],
+		});
+		expect(writeFile).toHaveBeenCalledWith(
+			file,
+			content
+				.replace('> * [ ] Bowling #local', '> * [x] Bowling #local')
+				.replace(
+					'- [ ] Bowling\r\n## Travel',
+					'- [x] Bowling\r\n## Travel',
+				),
+		);
+		expect(readFile).toHaveBeenCalledTimes(1);
+		expect(writeFile).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		'Painting',
+		'painting class',
+		'Painting class ',
+		'Finished activity',
+	])(
+		'rejects nonexact, missing or already completed titles: %s',
+		async (title) => {
+			await expect(
+				completeGirlfriendIdea('activity', title),
+			).rejects.toMatchObject({ status: 404 });
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		[undefined, 'Idea'],
+		['bad', 'Idea'],
+		['activity', undefined],
+		['activity', 'Idea\nOther'],
+	])(
+		'validates completion identifiers before reading the note',
+		async (type, title) => {
+			await expect(
+				completeGirlfriendIdea(type, title),
+			).rejects.toMatchObject({ status: 400 });
+			expect(readFile).not.toHaveBeenCalled();
+			expect(writeFile).not.toHaveBeenCalled();
+		},
+	);
+
+	it('surfaces write failures', async () => {
+		const error = new Error('Disk failure');
+		writeFile.mockRejectedValue(error);
+		await expect(
+			completeGirlfriendIdea('activity', 'Painting class'),
+		).rejects.toBe(error);
+	});
 });

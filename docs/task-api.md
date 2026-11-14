@@ -82,7 +82,7 @@ are introduced.
 Creates one checklist item per entry in `Master Task List.md`, using one CLI
 prepend in input order. `#todo` is automatic. Tags may start with `#` and are
 normalized to lowercase and deduplicated. Dates are optional for capture; omit
-`date` to create an undated task. Regular completion still requires a due date.
+`date` to create an undated task. Complete undated master-list tasks by explicitly sending `date: ""`.
 "Scheduled" means a task with a due date in this personal workflow.
 
 Optional `recurrence` accepts the Tasks-plugin rule text, for example
@@ -114,7 +114,9 @@ names `daily` (alias for
 Unknown types return HTTP 400. Responses preserve the submitted type name.
 
 For regular tasks, the due date must match; omitting it defaults to the current
-task date. For shopping, omit `date` to match the exact title regardless of a due
+task date. For undated master-list tasks, explicitly send `date: ""` with
+`type: "tasksToday"`; this matches only undated tasks with the exact title and
+does not assign a due date. For shopping, omit `date` to match the exact title regardless of a due
 date, including undated checklist items. Calendar tasks match the exact message
 without its time range. Completed items are excluded. Every matching duplicate
 is completed, and each recurring occurrence gets its next copy.
@@ -203,10 +205,50 @@ part of their parent category. An empty category returns HTTP 200 with an empty
 array. `title` is the shared parser's canonical title, while `markdown` retains
 the item's original line and metadata.
 
+`PATCH /girlfriend-ideas` also completes ideas when sent
+`{ "task": "Painting classes", "type": "activity", "completed": true }`.
+Use the exact GET title and current category. Every exact unchecked duplicate
+in that category is checked, preserving its Markdown, metadata and line endings.
+It returns `{ message, type, items: [{ title, markdown }], changedCount }`.
+Missing/already completed selections return 404. `completed` must be `true`
+and cannot be combined with `targetType`; invalid requests return 400.
+
+`PATCH /girlfriend-ideas` reclassifies an existing unchecked idea:
+
+```json
+{
+  "task": "Painting classes",
+  "type": "other",
+  "targetType": "activity"
+}
+```
+
+`task` is the case-sensitive exact parsed `title` returned by the category GET,
+not a substring or the full Markdown line. `type` identifies the source category;
+`targetType` identifies the destination. Both category names are case-insensitive
+and use the same four values as GET/POST. The server removes every matching
+unchecked task line in the source category and appends those original lines at
+the end of the destination category, preserving Markdown and metadata. Checked
+items, similar titles and matching titles in other categories stay unchanged.
+The file is read once and saved once after both headings and the selection have
+been resolved. Missing tasks/headings return 404, duplicate headings return 409,
+and invalid fields return 400, without writing a partial move. Equal source and
+target categories succeed with zero changes after verifying the task exists.
+
+Returns `{ message, type, previousType, items: [{ title, markdown }], changedCount }`.
+`type` in this response is the destination, `previousType` is the source, and
+`changedCount` counts the moved lines. A zero-change response has `items: []`.
+
+```bash
+curl -X PATCH http://localhost:3000/girlfriend-ideas \
+  -H 'Content-Type: application/json' \
+  -d '{"task":"Painting classes","type":"other","targetType":"activity"}'
+```
+
 The caller/MCP model classifies the utterance into `type`; the HTTP server does
 not infer a category from the item text. Invalid or missing type/items return
 400. A missing note or matching heading returns 404; duplicate matching category
-headings return 409. Read/write errors return 500. Neither endpoint creates
+headings return 409. Read/write errors return 500. None of these endpoints creates
 headings, falls back silently to Other, or accesses any other note. Persistence
 uses the filesystem, like task rescheduling, and does not require the CLI.
 

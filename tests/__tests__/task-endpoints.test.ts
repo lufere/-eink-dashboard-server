@@ -14,6 +14,7 @@ import { moveTaskBacklogPost } from '../../src/controller/move-task-backlog';
 import {
 	girlfriendIdeasGet,
 	girlfriendIdeasPost,
+	girlfriendIdeasPatch,
 } from '../../src/controller/girlfriend-ideas';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
@@ -52,6 +53,7 @@ beforeAll(async () => {
 	app.post('/move-task-backlog', moveTaskBacklogPost);
 	app.get('/girlfriend-ideas', girlfriendIdeasGet);
 	app.post('/girlfriend-ideas', girlfriendIdeasPost);
+	app.patch('/girlfriend-ideas', girlfriendIdeasPatch);
 	app.use(errorHandler);
 	await new Promise<void>((resolve, reject) => {
 		server = app.listen(0, '127.0.0.1', () => resolve());
@@ -121,6 +123,39 @@ it('adds a girlfriend idea under its category and retrieves only unchecked items
 	expect(note).toContain(
 		'## Restaurant\n- [ ] Café\n\n## Activity\n- [x] Done\n- [ ] Painting classes\n- [ ] Bowling\n\n## Travel',
 	);
+	expect(writeFile).toHaveBeenCalledTimes(1);
+});
+
+it('reclassifies an exact girlfriend idea using PATCH and returns it under the target type', async () => {
+	let note =
+		'## Activity\n- [ ] Painting\n- [ ] Painting class\n\n## Other\n';
+	readFile.mockImplementation(async () => note);
+	writeFile.mockImplementation(async (_file, content) => {
+		note = content;
+	});
+	const response = await fetch(`${base}/girlfriend-ideas`, {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			task: 'Painting',
+			type: 'activity',
+			targetType: 'other',
+		}),
+	});
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		type: 'other',
+		previousType: 'activity',
+		changedCount: 1,
+	});
+	expect(note).toBe(
+		'## Activity\n- [ ] Painting class\n\n## Other\n- [ ] Painting\n',
+	);
+	const target = await fetch(`${base}/girlfriend-ideas?type=other`);
+	expect(await target.json()).toMatchObject({
+		count: 1,
+		items: [{ title: 'Painting' }],
+	});
 	expect(writeFile).toHaveBeenCalledTimes(1);
 });
 
@@ -554,3 +589,58 @@ it('returns JSON validation errors for invalid search filters', async () => {
 	expect(readFile).not.toHaveBeenCalled();
 	expect(writeFile).not.toHaveBeenCalled();
 });
+
+it('completes a girlfriend idea with PATCH and excludes it from subsequent GETs', async () => {
+	let note =
+		'## Restaurant\n- [ ] Painting\n## Activity\n- [ ] Painting\n- [ ] Painting classes\n## Travel\n## Other\n';
+	readFile.mockImplementation(async () => note);
+	writeFile.mockImplementation(async (_file, text) => {
+		note = text;
+	});
+	const response = await fetch(`${base}/girlfriend-ideas`, {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			task: 'Painting',
+			type: 'Activity',
+			completed: true,
+		}),
+	});
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		type: 'activity',
+		changedCount: 1,
+		items: [{ title: 'Painting', markdown: '- [x] Painting' }],
+	});
+	const result = await fetch(`${base}/girlfriend-ideas?type=activity`);
+	expect(await result.json()).toMatchObject({
+		count: 1,
+		items: [{ title: 'Painting classes' }],
+	});
+	expect(note).toContain(
+		'## Restaurant\n- [ ] Painting\n## Activity\n- [x] Painting\n',
+	);
+});
+
+it.each([
+	{ completed: false },
+	{ completed: 'true' },
+	{ completed: null },
+	{ completed: true, targetType: 'travel' },
+])(
+	'rejects invalid or ambiguous girlfriend completion without reading/writing: %j',
+	async (fields) => {
+		const response = await fetch(`${base}/girlfriend-ideas`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				task: 'Painting',
+				type: 'activity',
+				...fields,
+			}),
+		});
+		expect(response.status).toBe(400);
+		expect(readFile).not.toHaveBeenCalled();
+		expect(writeFile).not.toHaveBeenCalled();
+	},
+);

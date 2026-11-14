@@ -21,6 +21,7 @@ import { moveTaskBacklogPost } from './controller/move-task-backlog';
 import {
 	girlfriendIdeasGet,
 	girlfriendIdeasPost,
+	girlfriendIdeasPatch,
 } from './controller/girlfriend-ideas';
 
 var cors = require('cors');
@@ -64,6 +65,7 @@ app.post('/move-task-backlog', moveTaskBacklogPost);
 app.post('/prepend-note', prependNotePost);
 app.get('/girlfriend-ideas', girlfriendIdeasGet);
 app.post('/girlfriend-ideas', girlfriendIdeasPost);
+app.patch('/girlfriend-ideas', girlfriendIdeasPatch);
 
 app.use(errorHandler);
 

@@ -459,7 +459,7 @@ export const completeTasks = async (requests: CompletionInput[]) => {
 			requireDate(request.date);
 		if (
 			request.date === '' &&
-			!['calendar', 'grocery', 'shopping'].includes(request.type)
+			!['tasksToday', 'calendar', 'grocery', 'shopping'].includes(request.type)
 		)
 			throw new HttpError(
 				400,
