@@ -18,6 +18,10 @@ import { errorHandler } from './utils/http-error';
 import { findTasksPost } from './controller/find-tasks';
 import { deleteTaskPost } from './controller/delete-task';
 import { moveTaskBacklogPost } from './controller/move-task-backlog';
+import {
+	girlfriendIdeasGet,
+	girlfriendIdeasPost,
+} from './controller/girlfriend-ideas';
 
 var cors = require('cors');
 const cron = require('node-cron');
@@ -58,6 +62,8 @@ app.post('/delete-task', deleteTaskPost);
 app.post('/move-task-backlog', moveTaskBacklogPost);
 
 app.post('/prepend-note', prependNotePost);
+app.get('/girlfriend-ideas', girlfriendIdeasGet);
+app.post('/girlfriend-ideas', girlfriendIdeasPost);
 
 app.use(errorHandler);
 

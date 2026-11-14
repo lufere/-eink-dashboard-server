@@ -11,6 +11,10 @@ import { moveTaskForwardPost } from '../../src/controller/move-task-forward';
 import { findTasksPost } from '../../src/controller/find-tasks';
 import { deleteTaskPost } from '../../src/controller/delete-task';
 import { moveTaskBacklogPost } from '../../src/controller/move-task-backlog';
+import {
+	girlfriendIdeasGet,
+	girlfriendIdeasPost,
+} from '../../src/controller/girlfriend-ideas';
 import { errorHandler } from '../../src/utils/http-error';
 import { MASTER_TASKLIST_PATH } from '../../src/constants/constants';
 import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
@@ -46,6 +50,8 @@ beforeAll(async () => {
 	app.post('/find-tasks', findTasksPost);
 	app.post('/delete-task', deleteTaskPost);
 	app.post('/move-task-backlog', moveTaskBacklogPost);
+	app.get('/girlfriend-ideas', girlfriendIdeasGet);
+	app.post('/girlfriend-ideas', girlfriendIdeasPost);
 	app.use(errorHandler);
 	await new Promise<void>((resolve, reject) => {
 		server = app.listen(0, '127.0.0.1', () => resolve());
@@ -85,6 +91,50 @@ const post = (route: string, body: unknown) =>
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
 	});
+
+it('adds a girlfriend idea under its category and retrieves only unchecked items from that category', async () => {
+	let note =
+		'## Restaurant\n- [ ] Café\n\n## Activity\n- [x] Done\n\n## Travel\n\n## Other\n';
+	readFile.mockImplementation(async () => note);
+	writeFile.mockImplementation(async (_file, text) => {
+		note = text;
+	});
+	const added = await post('/girlfriend-ideas', {
+		type: 'Activity',
+		items: ['Painting classes', 'Bowling'],
+	});
+	expect(added.status).toBe(200);
+	expect(await added.json()).toMatchObject({
+		type: 'activity',
+		changedCount: 2,
+	});
+	const fetched = await fetch(`${base}/girlfriend-ideas?type=activity`);
+	expect(fetched.status).toBe(200);
+	expect(await fetched.json()).toEqual({
+		type: 'activity',
+		count: 2,
+		items: [
+			{ title: 'Painting classes', markdown: '- [ ] Painting classes' },
+			{ title: 'Bowling', markdown: '- [ ] Bowling' },
+		],
+	});
+	expect(note).toContain(
+		'## Restaurant\n- [ ] Café\n\n## Activity\n- [x] Done\n- [ ] Painting classes\n- [ ] Bowling\n\n## Travel',
+	);
+	expect(writeFile).toHaveBeenCalledTimes(1);
+});
+
+it('rejects missing/invalid girlfriend types on GET and POST before reading the note', async () => {
+	for (const query of ['', '?type=unknown', '?type=activity&type=travel']) {
+		const response = await fetch(`${base}/girlfriend-ideas${query}`);
+		expect(response.status).toBe(400);
+	}
+	expect(
+		(await post('/girlfriend-ideas', { type: 'unknown', items: 'Idea' }))
+			.status,
+	).toBe(400);
+	expect(readFile).not.toHaveBeenCalled();
+});
 
 describe.each(['/delete-task', '/move-task-backlog'])('%s', (route) => {
 	it.each([

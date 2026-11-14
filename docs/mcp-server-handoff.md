@@ -67,7 +67,8 @@ calls; those behaviors have not been verified for this integration.
 ## Tool definitions and HTTP mappings
 
 Use structured tool inputs with clear descriptions and validated arrays. All
-listed backend requests are POSTs with `Content-Type: application/json`. Preserve
+listed backend mutations and task search use POST with `Content-Type: application/json`;
+Girlfriend category reads use GET with a `type` query parameter. Preserve
 batching: one tool call should normally issue one backend mutation request, not
 one write request per item.
 
@@ -81,9 +82,11 @@ one write request per item.
 | `move_tasks_to_backlog` | `tasks: [{ title, date }]` | `/move-task-backlog`; forward `{ tasks }`. Pending master-list tasks only; removes any due date and ensures `#bl`. `date: ""` selects an undated task. Already-backlogged tasks succeed with no change. |
 | `add_shopping_items` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "grocery", textLine: items, position }] }`; backend creates checklist items. |
 | `add_ideas` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "ideas", textLine: items, position }] }`; backend creates checklist items. |
+| `add_girlfriend_ideas` | `type: "restaurant" or "activity" or "travel" or "other"`, `items: string[]` | POST `/girlfriend-ideas`; forward `{ type, items }`. Appends unchecked items under the category's H2 heading. |
+| `get_girlfriend_ideas` | Same required `type` enum | GET `/girlfriend-ideas?type=...`; returns only unchecked items from that category. |
 | `rollover_expired_tasks` (optional) | Optional `daysFromToday` or `targetDate` | `/expired-task`; affects all pending expired tasks, not an explicitly selected subset. |
 
-Mark `find_tasks` read-only. All other tools mutate data. Do not promise mutation
+Mark `find_tasks` and `get_girlfriend_ideas` read-only. All other tools mutate data. Do not promise mutation
 idempotency or add automatic mutation retries. Tool descriptions should explain
 their scope, especially the all-expired operation. Use valid MCP input schemas
 and preserve `false` and `null` filter values. Return backend JSON as structured
@@ -116,6 +119,22 @@ to checklists and preserves existing checklist items without double-prefixing.
 Use its returned `textLine` values as the actual inserted Markdown.
 
 ## Voice behavior and task selection
+
+- Plans involving the user's girlfriend/partner go to the dedicated
+  `add_girlfriend_ideas` tool, rather than the general ideas note. Choose the
+  category by the intent: `restaurant` for a dining venue, `activity` for a shared
+  activity or local place/event (painting classes, an upcoming local music
+  festival, a new bowling alley), `travel` for a trip/destination, and `other`
+  only when none of those categories fits. Preserve the user's wording and
+  group same-category ideas into one call. Split mixed categories into separate
+  calls. Clear requests need no routine confirmation or preliminary search.
+- Use `get_girlfriend_ideas` for requests such as "which restaurants do we want
+  to visit?" or "what could I do locally with my girlfriend?". Supply the type
+  inferred from intent. Read once per category if the user requests several.
+  The tool returns `{ type, items: [{ title, markdown }], count }`; it is not
+  part of `find_tasks` and there is no completion tool for this note yet.
+  After an uncertain capture response, read the same category before deciding
+  whether anything needs repeating; never retry additions automatically.
 
 - Search existing tasks before completion or selected-task rescheduling. Search
   supports partial, case-insensitive title text; mutations require exact titles

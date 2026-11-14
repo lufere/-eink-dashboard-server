@@ -165,6 +165,59 @@ by file and position, preserving input order within each group. CLI prepend
 inserts after frontmatter. All entries are validated before running CLI commands.
 If a later group fails, the error reports the completed groups.
 
+## Categorized plans with my girlfriend
+
+`POST /girlfriend-ideas` appends unchecked checklist items under one existing
+H2 heading in the note configured by `FILE_PATHS.girlfriend`.
+
+```json
+{
+  "type": "activity",
+  "items": ["Take painting classes", "Visit the new bowling alley"]
+}
+```
+
+`type` is required and case-insensitive. Use the same type when reading:
+
+| type | Heading | Meaning |
+| --- | --- | --- |
+| `restaurant` | `## Restaurant` | A restaurant or dining venue to visit together. |
+| `activity` | `## Activity` | An activity or local place/event: painting classes, a local music festival, a new bowling alley. |
+| `travel` | `## Travel` | A trip or place to travel to. |
+| `other` | `## Other` | Plans that do not fit the other three categories. |
+
+`items` accepts a non-empty string or an array of non-empty single-line strings.
+The full input is validated before reading or writing. Plain text and ordinary
+bullets become checklists; existing checkbox prefixes are not duplicated and
+new entries are always unchecked. No tags or date metadata are added. Items
+append in input order at the end of the selected section, before the next H1/H2
+and before its trailing blank separators. Other sections and existing content
+are preserved, including line endings. Repeated ideas remain separate items.
+The response is `{ message, type, items: [{ title, markdown }], changedCount }`.
+
+`GET /girlfriend-ideas?type=activity` returns
+`{ type, items: [{ title, markdown }], count }`. Only unchecked checklist items
+in that category are returned, in file order; checked `[x]`/`[X]` items, ordinary
+prose, frontmatter and fenced examples are excluded. Nested subheadings remain
+part of their parent category. An empty category returns HTTP 200 with an empty
+array. `title` is the shared parser's canonical title, while `markdown` retains
+the item's original line and metadata.
+
+The caller/MCP model classifies the utterance into `type`; the HTTP server does
+not infer a category from the item text. Invalid or missing type/items return
+400. A missing note or matching heading returns 404; duplicate matching category
+headings return 409. Read/write errors return 500. Neither endpoint creates
+headings, falls back silently to Other, or accesses any other note. Persistence
+uses the filesystem, like task rescheduling, and does not require the CLI.
+
+```bash
+curl -X POST http://localhost:3000/girlfriend-ideas \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"activity","items":["Take painting classes"]}'
+
+curl 'http://localhost:3000/girlfriend-ideas?type=activity'
+```
+
 ## Reschedule tasks
 
 `POST /move-task-forward`
