@@ -175,7 +175,7 @@ it('finds undated shopping tasks, including partial text matches, without changi
 			(task) =>
 				task.type === 'grocery' &&
 				task.date === '' &&
-				task.file === 'Shopping/Super.md',
+				task.file === FILE_PATHS.grocery,
 		),
 	).toBe(true);
 });

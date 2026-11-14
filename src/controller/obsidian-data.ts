@@ -9,6 +9,7 @@ import {
 	markTaskDone,
 	parseMarkdownTasks,
 	parseCalendarTask,
+	toChecklistContent,
 } from '../model/task-markdown';
 import { getDailyNotePath, getTaskDate, getTaskDay } from '../utils/task-day';
 export { getDailyNotePath } from '../utils/task-day';
@@ -631,10 +632,12 @@ export const prependToNotes = async (requests: NoteInput[]) => {
 			throw new HttpError(400, `Unsupported note destination: ${file}`);
 		if (position !== 'prepend' && position !== 'append')
 			throw new HttpError(400, 'Invalid insertion position');
-		const lines = Array.isArray(textLine) ? textLine : [textLine];
+		let lines = Array.isArray(textLine) ? textLine : [textLine];
 		if (!lines.length)
 			throw new HttpError(400, 'Provide at least one note line');
 		lines.forEach((line) => requireString(line, 'Note content'));
+		if (file === 'ideas' || file === 'grocery')
+			lines = lines.map(toChecklistContent);
 		const key = `${file}:${position}`;
 		const group = groups.get(key) ?? { file, position, lines: [] };
 		group.lines.push(...lines);

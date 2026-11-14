@@ -79,8 +79,8 @@ one write request per item.
 | `reschedule_tasks` | `tasks: [{ text, date }]`, optional `daysFromToday` or `targetDate` | `/move-task-forward`; forward these fields. Master-list tasks only. `date: ""` schedules an undated/backlog task and removes standalone `#bl`. |
 | `delete_tasks` | `tasks: [{ title, date }]` | `/delete-task`; forward `{ tasks }`. Master-list tasks only; `date: ""` selects undated tasks. |
 | `move_tasks_to_backlog` | `tasks: [{ title, date }]` | `/move-task-backlog`; forward `{ tasks }`. Pending master-list tasks only; removes any due date and ensures `#bl`. `date: ""` selects an undated task. Already-backlogged tasks succeed with no change. |
-| `add_shopping_items` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "grocery", textLine: items formatted as checkboxes, position }] }`. |
-| `add_ideas` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "ideas", textLine: items formatted as bullets, position }] }`. |
+| `add_shopping_items` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "grocery", textLine: items, position }] }`; backend creates checklist items. |
+| `add_ideas` | `items: string[]`, optional `position: "prepend" or "append"` | `/prepend-note` with `{ notes: [{ file: "ideas", textLine: items, position }] }`; backend creates checklist items. |
 | `rollover_expired_tasks` (optional) | Optional `daysFromToday` or `targetDate` | `/expired-task`; affects all pending expired tasks, not an explicitly selected subset. |
 
 Mark `find_tasks` read-only. All other tools mutate data. Do not promise mutation
@@ -105,12 +105,15 @@ The API uses different names in search, completion and note insertion:
 | Shopping list | `shopping` | `grocery` (`shopping` is also accepted). | `grocery` |
 | Ideas list | Not a task-search destination. | Not a task-completion destination. | `ideas` |
 
-For the two list-addition tools, accept plain-text items and add the Markdown in
-the adapter: shopping `Milk` becomes `- [ ] Milk`, and an idea becomes `- Idea`.
+For the two list-addition tools, accept plain-text items and forward them to the
+backend. It creates checklist items for both destinations: shopping `Milk`
+becomes `- [ ] Milk`, and an idea `Learn Spanish` becomes `- [ ] Learn Spanish`.
 Preserve quantities, units, accents and the user's wording. Keep separate spoken
 items as separate array entries. Use the backend's default `prepend` unless a
 position is supplied. Do not add `#todo` or dates to shopping/ideas automatically.
-The underlying note endpoint stores supplied content verbatim.
+The underlying note endpoint also converts ordinary bullet/numbered list items
+to checklists and preserves existing checklist items without double-prefixing.
+Use its returned `textLine` values as the actual inserted Markdown.
 
 ## Voice behavior and task selection
 

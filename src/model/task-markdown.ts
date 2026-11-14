@@ -69,6 +69,18 @@ export const parseMarkdownTasks = (lines: string[]) => {
 export const markTaskDone = (line: string) =>
 	line.replace(TASK_LINE, '$1x$3$4');
 
+export const toChecklistContent = (content: string) =>
+	content
+		.split(/\r?\n/u)
+		.map((line) => {
+			if (!line.trim() || parseTaskLine(line)) return line;
+			return line.replace(
+				/^(\s*(?:>\s*)*)(?:(?:[-*+]|\d+[.)])\s+)?/u,
+				'$1- [ ] ',
+			);
+		})
+		.join('\n');
+
 export const parseCalendarTask = (line: string) => {
 	const task = parseTaskLine(line);
 	const time = task?.title.match(

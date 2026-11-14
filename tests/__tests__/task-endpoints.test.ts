@@ -262,8 +262,49 @@ it('accepts a note batch and returns every inserted line', async () => {
 		],
 	});
 	expect(response.status).toBe(200);
-	expect((await response.json()).changedCount).toBe(3);
+	expect(await response.json()).toMatchObject({
+		changedCount: 3,
+		updatedTasks: [
+			{ file: 'ideas', textLine: '- [ ] Idea one', position: 'prepend' },
+			{ file: 'ideas', textLine: '- [ ] Idea two', position: 'prepend' },
+			{ file: 'grocery', textLine: '- [ ] Milk', position: 'append' },
+		],
+	});
+	expect(runFile.mock.calls[0][1]).toContain(
+		'content=- [ ] Idea one\n- [ ] Idea two',
+	);
+	expect(runFile.mock.calls[1][1]).toContain('content=- [ ] Milk');
 });
+
+it.each([
+	{ file: 'ideas', position: 'prepend' },
+	{ file: 'grocery', position: 'append' },
+])(
+	'creates checklist items from plain text and bullets for $file',
+	async ({ file, position }) => {
+		const response = await post('/prepend-note', {
+			file,
+			position,
+			textLine: '- First item\nSecond item',
+		});
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			changedCount: 1,
+			updatedTasks: [
+				{
+					file,
+					position,
+					textLine: '- [ ] First item\n- [ ] Second item',
+				},
+			],
+		});
+		expect(runFile).toHaveBeenCalledTimes(1);
+		expect(runFile.mock.calls[0][1]).toContain(position);
+		expect(runFile.mock.calls[0][1]).toContain(
+			'content=- [ ] First item\n- [ ] Second item',
+		);
+	},
+);
 
 it('returns a JSON 400 for an unknown type without reading a daily note', async () => {
 	const response = await post('/complete-task', {

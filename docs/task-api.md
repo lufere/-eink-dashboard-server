@@ -108,7 +108,8 @@ interpreted by the Tasks plugin on completion. Legacy rules embedded directly in
 
 Allowed types are `tasksToday` (master list), `tasksDailies`, `tasksHabits`,
 `calendar` (current task-day note), and `grocery`/`shopping`
-(`Shopping/Super.md`). The existing frontend names `daily` (alias for
+(the shopping note configured in `FILE_PATHS.grocery`). The existing frontend
+names `daily` (alias for
 `tasksDailies`) and `optional` (alias for `tasksHabits`) are also supported.
 Unknown types return HTTP 400. Responses preserve the submitted type name.
 
@@ -143,14 +144,22 @@ while saving later files reports `completedFiles` and `failedFile`.
 ```json
 {
   "notes": [
-    { "file": "ideas", "textLine": ["- First idea", "- Second idea"] },
-    { "file": "grocery", "textLine": ["- [ ] Milk", "- [ ] Bread"], "position": "append" }
+    { "file": "ideas", "textLine": ["First idea", "Second idea"] },
+    { "file": "grocery", "textLine": ["Milk", "Bread"], "position": "append" }
   ]
 }
 ```
 
-`file` is `ideas` or `grocery`. `textLine` accepts a string or an array of strings.
-Content is preserved as supplied; include bullet/checkbox syntax when desired.
+Use `file: "ideas"` or `file: "grocery"` for these destinations. `textLine`
+accepts a string or an array of strings. For both destinations, plain text and
+ordinary list items are converted to Markdown checklist items: `Milk` and
+`- Milk` both become `- [ ] Milk`. Existing checklist items are preserved,
+including their checkbox state, indentation and blockquote prefix, without
+adding a second checkbox. Each nonblank line of a multiline string is formatted
+separately; blank separators remain. Other item text and metadata are preserved.
+No `#todo` tag or date is automatically added. Response `textLine` values contain
+the formatted content sent to Obsidian; `changedCount` still counts supplied
+strings rather than physical lines within a string.
 `position` defaults to `prepend`; `append` is also supported. Entries are grouped
 by file and position, preserving input order within each group. CLI prepend
 inserts after frontmatter. All entries are validated before running CLI commands.

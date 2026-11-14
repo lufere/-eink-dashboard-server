@@ -2,6 +2,7 @@ import {
 	markTaskDone,
 	parseMarkdownTasks,
 	parseTaskLine,
+	toChecklistContent,
 } from '../../src/model/task-markdown';
 
 describe('Markdown task parsing', () => {
@@ -86,5 +87,35 @@ describe('Markdown task parsing', () => {
 			title: 'Open [[Note#Heading]] and https://example.com/#anchor #1984',
 			tags: ['reading'],
 		});
+	});
+});
+
+describe('checklist insertion formatting', () => {
+	it.each([
+		['Milk', '- [ ] Milk'],
+		['- First idea', '- [ ] First idea'],
+		['* First idea', '- [ ] First idea'],
+		['+ First idea', '- [ ] First idea'],
+		['1. First idea', '- [ ] First idea'],
+		['2) First idea', '- [ ] First idea'],
+		['  > - Idea #home', '  > - [ ] Idea #home'],
+		['- [ ] Milk', '- [ ] Milk'],
+		['> * [X] Existing item', '> * [X] Existing item'],
+	])(
+		'formats %s without duplicating list or checkbox markers',
+		(input, expected) => {
+			expect(toChecklistContent(input)).toBe(expected);
+			expect(toChecklistContent(expected)).toBe(expected);
+		},
+	);
+
+	it('formats each nonblank line and preserves wording, metadata and blank separators', () => {
+		expect(
+			toChecklistContent(
+				'2 litros de leche #groceries\r\n\r\n- Learn [[Spanish]]\r\n- [ ] Existing item',
+			),
+		).toBe(
+			'- [ ] 2 litros de leche #groceries\n\n- [ ] Learn [[Spanish]]\n- [ ] Existing item',
+		);
 	});
 });

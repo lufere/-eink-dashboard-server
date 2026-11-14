@@ -5,7 +5,10 @@ import {
 	OBSIDIAN_CLI_PATH,
 	OBSIDIAN_VAULT,
 } from '../../src/constants/constants';
-import { filePathMappingKey } from '../../src/constants/File-path-mappings';
+import {
+	FILE_PATHS,
+	filePathMappingKey,
+} from '../../src/constants/File-path-mappings';
 import { completeTaskLinesWithPlugin } from '../../src/services/tasks-api';
 import { markTaskDone } from '../../src/model/task-markdown';
 import { format } from 'date-fns';
@@ -263,8 +266,11 @@ describe('prependToNote', () => {
 			[
 				`vault=${OBSIDIAN_VAULT}`,
 				'prepend',
-				'path=Ideas.md',
-				`content=${content}`,
+				`path=${FILE_PATHS.ideas}`,
+				`content=${content
+					.split('\n')
+					.map((line) => `- [ ] ${line}`)
+					.join('\n')}`,
 			],
 			{ shell: false, timeout: 30000 },
 			expect.any(Function),
@@ -277,7 +283,7 @@ describe('prependToNote', () => {
 		expect(runFile.mock.calls[0][1]).toEqual([
 			`vault=${OBSIDIAN_VAULT}`,
 			'prepend',
-			'path=Shopping/Super.md',
+			`path=${FILE_PATHS.grocery}`,
 			'content=- [ ] Milk',
 		]);
 	});
@@ -753,12 +759,12 @@ describe('batch mutations and error reporting', () => {
 		expect(result.changedCount).toBe(5);
 		expect(runFile).toHaveBeenCalledTimes(2);
 		expect(runFile.mock.calls[0][1]).toContain(
-			'content=First idea\nSecond idea\nThird idea',
+			'content=- [ ] First idea\n- [ ] Second idea\n- [ ] Third idea',
 		);
 		expect(runFile.mock.calls[1][1]).toEqual([
 			`vault=${OBSIDIAN_VAULT}`,
 			'append',
-			'path=Shopping/Super.md',
+			`path=${FILE_PATHS.grocery}`,
 			'content=- [ ] Milk\n- [ ] Bread',
 		]);
 	});
@@ -845,7 +851,7 @@ describe('batch mutations and error reporting', () => {
 		expect(result.changedCount).toBe(2);
 		expect(readFile).toHaveBeenCalledTimes(1);
 		expect(writeFile).toHaveBeenCalledWith(
-			expect.stringContaining('Shopping/Super.md'),
+			expect.stringContaining(FILE_PATHS.grocery),
 			'- [x] Milk ✅ 2026-11-07\n* [ ] Milk chocolate\n> + [x] Bread ✅ 2026-11-07\n- [X] Eggs',
 		);
 	});
