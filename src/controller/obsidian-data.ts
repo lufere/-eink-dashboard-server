@@ -20,6 +20,7 @@ import {
 } from '../services/obsidian-cli';
 import path from 'path';
 import { completeTaskLinesWithPlugin } from '../services/tasks-api';
+import { canonicalizeTaskTag } from '../services/task-tags';
 import {
 	requireBatch,
 	requireDate,
@@ -459,7 +460,9 @@ export const completeTasks = async (requests: CompletionInput[]) => {
 			requireDate(request.date);
 		if (
 			request.date === '' &&
-			!['tasksToday', 'calendar', 'grocery', 'shopping'].includes(request.type)
+			!['tasksToday', 'calendar', 'grocery', 'shopping'].includes(
+				request.type,
+			)
 		)
 			throw new HttpError(
 				400,
@@ -707,9 +710,11 @@ export const createScheduledTasks = async (requests: CreationInput[]) => {
 		const tags = [
 			...new Set(
 				(request.tags ?? []).map((tag) => {
-					const normalized = requireString(tag, 'Tag')
-						.replace(/^#/, '')
-						.toLowerCase();
+					const normalized = canonicalizeTaskTag(
+						requireString(tag, 'Tag')
+							.replace(/^#/, '')
+							.toLowerCase(),
+					);
 					if (
 						!/^[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*$/u.test(
 							normalized,

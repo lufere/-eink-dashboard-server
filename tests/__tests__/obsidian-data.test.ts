@@ -101,6 +101,27 @@ describe('future-task expiry', () => {
 });
 
 describe('recurrence creation parameter', () => {
+	it('canonicalizes semantic tag aliases before saving, deduplicates them, and preserves unrelated tags', async () => {
+		const result = await createScheduledTasks([{
+			task: 'Llamar al proveedor',
+			tags: ['#URGENTE', 'important', 'crítico', 'bloqueante', 'blocker', 'laboral', 'home/shopping'],
+		}]);
+		expect(result.updatedTasks[0].tags).toEqual(['todo', 'important', 'blocker', 'work', 'home/shopping']);
+		expect(runFile.mock.calls[0][1]).toContain('content=- [ ] #todo Llamar al proveedor #important #blocker #work #home/shopping');
+	});
+
+	it('does not add a backlog tag solely because a task is undated', async () => {
+		const result = await createScheduledTasks([{ task: 'Capture this' }]);
+		expect(result.updatedTasks[0].tags).toEqual(['todo']);
+		expect(runFile.mock.calls[0][1]).toContain('content=- [ ] #todo Capture this');
+	});
+
+	it('maps an explicitly supplied backlog alias without adding a due date', async () => {
+		const result = await createScheduledTasks([{ task: 'Capture this', tags: ['backlog'] }]);
+		expect(result.updatedTasks[0]).toMatchObject({ date: '', tags: ['todo', 'bl'] });
+		expect(runFile.mock.calls[0][1]).toContain('content=- [ ] #todo Capture this #bl');
+	});
+
 	it('creates mixed recurring and ordinary tasks in the same CLI insertion', async () => {
 		const result = await createScheduledTasks([
 			{

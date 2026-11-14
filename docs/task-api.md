@@ -66,6 +66,33 @@ reschedule use `{ text: title, date }`. The search can match partial text while
 mutations retain exact matching. No task IDs or additional confirmation step
 are introduced.
 
+## Available creation tags
+
+`GET /task-tags` is read-only. Returns
+`{ tags: [{ tag, description, aliases, existing }], count, taskDate, timezone }`.
+Tags have no leading `#`. The catalog reads only master-list checklist tasks,
+including completed and undated entries, while ignoring frontmatter, fenced
+examples and prose. It returns no task titles. A read failure is an error rather
+than an incomplete catalog.
+
+The canonical choices are always available:
+
+| Tag | Creation guidance |
+| --- | --- |
+| `important` | Urgent, important, critical or ASAP, including Spanish equivalents such as urgente/importante/crítico. |
+| `blocker` | This task blocks others; prefer explicit blocker/bloqueante or a clearly stated dependency. Being blocked is different from being a blocker. |
+| `bl` | Explicit backlog request only; omit the date. No date alone does not imply backlog. |
+| `morning` | Explicit morning period such as por la mañana; bare mañana meaning tomorrow is only a date instruction. |
+| `work` | Stated work/professional context, not ordinary household work. |
+
+Existing eligible custom tags are also returned. Reuse a semantic equivalent
+before introducing a new tag. Known aliases are folded into the canonical
+choices instead of advertised as separate tags. `existing` indicates that the
+canonical name or an equivalent alias was observed. Internal/automatic tags,
+common size-tag families and the excluded daily-note tags are omitted from
+this creation catalog. The current 01:00 task-day/date context is returned so
+the MCP can resolve relative creation dates without also fetching task titles.
+
 ## Create tasks
 
 `POST /create-scheduled-task`
@@ -81,9 +108,21 @@ are introduced.
 
 Creates one checklist item per entry in `Master Task List.md`, using one CLI
 prepend in input order. `#todo` is automatic. Tags may start with `#` and are
-normalized to lowercase and deduplicated. Dates are optional for capture; omit
+normalized to lowercase and deduplicated. Common canonical aliases are resolved
+before saving: for example `urgente`/`critical` become `important`, `bloqueante`
+becomes `blocker`, `backlog` becomes `bl`, `matutina` becomes `morning`, and
+`laboral` becomes `work`. Arbitrary custom-tag semantics are resolved by the MCP
+model using `/task-tags`; the backend does not infer them from the task title or
+rewrite existing notes. Other existing HTTP clients can still supply their own
+valid tags. Dates are optional for capture; omit
 `date` to create an undated task. Complete undated master-list tasks by explicitly sending `date: ""`.
 "Scheduled" means a task with a due date in this personal workflow.
+
+The MCP reads `/task-tags` before creation, prefers offered semantic equivalents,
+and excludes size/daily-note tags from its suggested choices. It validates that
+explicit backlog tasks are undated. The direct HTTP endpoint retains its prior
+date/tag validation contract for existing clients. Untagged, undated capture
+adds only `#todo`, without automatically adding `#bl`.
 
 Optional `recurrence` accepts the Tasks-plugin rule text, for example
 `every week`, `every 2 weeks on Monday`, or `every month when done`. The server

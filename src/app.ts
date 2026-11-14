@@ -16,6 +16,7 @@ import { moveTaskForwardPost } from './controller/move-task-forward';
 import { prependNotePost } from './controller/prepend-note';
 import { errorHandler } from './utils/http-error';
 import { findTasksPost } from './controller/find-tasks';
+import { taskTagsGet } from './controller/task-tags';
 import { deleteTaskPost } from './controller/delete-task';
 import { moveTaskBacklogPost } from './controller/move-task-backlog';
 import {
@@ -42,6 +43,7 @@ app.post('/uuid', UUIDPost);
 
 app.get('/obsidian-data', getObsidianData);
 app.post('/find-tasks', findTasksPost);
+app.get('/task-tags', taskTagsGet);
 
 app.post('/upload', uploadImage('image'), convertImage);
 

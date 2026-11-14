@@ -9,6 +9,7 @@ import { expiredTaskPost } from '../../src/controller/expired-task';
 import { createDailyNotePost } from '../../src/controller/create-daily';
 import { moveTaskForwardPost } from '../../src/controller/move-task-forward';
 import { findTasksPost } from '../../src/controller/find-tasks';
+import { taskTagsGet } from '../../src/controller/task-tags';
 import { deleteTaskPost } from '../../src/controller/delete-task';
 import { moveTaskBacklogPost } from '../../src/controller/move-task-backlog';
 import {
@@ -49,6 +50,7 @@ beforeAll(async () => {
 	app.post('/create-daily', createDailyNotePost);
 	app.post('/move-task-forward', moveTaskForwardPost);
 	app.post('/find-tasks', findTasksPost);
+	app.get('/task-tags', taskTagsGet);
 	app.post('/delete-task', deleteTaskPost);
 	app.post('/move-task-backlog', moveTaskBacklogPost);
 	app.get('/girlfriend-ideas', girlfriendIdeasGet);
@@ -93,6 +95,24 @@ const post = (route: string, body: unknown) =>
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
 	});
+
+it('gets creation tag choices without returning task text or excluded tags', async () => {
+	readFile.mockResolvedValue('- [ ] Private title #URGENTE #car #health #xs');
+	const response = await fetch(`${base}/task-tags`);
+	expect(response.status).toBe(200);
+	const data = await response.json();
+	expect(data.tags.map((tag: { tag: string }) => tag.tag)).toEqual([
+		'important',
+		'blocker',
+		'bl',
+		'morning',
+		'work',
+		'car',
+	]);
+	expect(JSON.stringify(data)).not.toContain('Private title');
+	expect(data.taskDate).toEqual(expect.any(String));
+	expect(writeFile).not.toHaveBeenCalled();
+});
 
 it('adds a girlfriend idea under its category and retrieves only unchecked items from that category', async () => {
 	let note =

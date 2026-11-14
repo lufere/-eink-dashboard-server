@@ -68,7 +68,7 @@ calls; those behaviors have not been verified for this integration.
 
 Use structured tool inputs with clear descriptions and validated arrays. All
 task search and most backend mutations use POST with `Content-Type: application/json`;
-Girlfriend category reads use GET with a `type` query parameter and reclassification
+Tag discovery uses GET. Girlfriend category reads use GET with a `type` query parameter and reclassification
 uses PATCH with a JSON body. Preserve
 batching: one tool call should normally issue one backend mutation request, not
 one write request per item.
@@ -76,6 +76,7 @@ one write request per item.
 | MCP tool | Tool input | Backend request |
 | --- | --- | --- |
 | `find_tasks` | Optional `query`, `destinations`, `tags`, `dueFrom`, `dueTo`, `completed` | `/find-tasks`; forward filters unchanged. |
+| `get_task_tags` | No arguments | GET `/task-tags`; returns eligible existing tags, canonical meanings/aliases and current taskDate/timezone, without task titles. |
 | `create_tasks` | `tasks: [{ task, date?, tags?, recurrence? }]` | `/create-scheduled-task`; forward `{ tasks }`. |
 | `complete_tasks` | `tasks: [{ title, type, date? }]` | `/complete-task`; forward `{ tasks }` using search results. |
 | `reschedule_tasks` | `tasks: [{ text, date }]`, optional `daysFromToday` or `targetDate` | `/move-task-forward`; forward these fields. Master-list tasks only. `date: ""` schedules an undated/backlog task and removes standalone `#bl`. |
@@ -88,7 +89,7 @@ one write request per item.
 | `reclassify_girlfriend_idea` | `task: string`, source `type`, `targetType` (same category enum) | PATCH `/girlfriend-ideas`; forward these fields. Moves exact unchecked matches from the source to the target category. |
 | `rollover_expired_tasks` (optional) | Optional `daysFromToday` or `targetDate` | `/expired-task`; affects all pending expired tasks, not an explicitly selected subset. |
 
-Mark `find_tasks` and `get_girlfriend_ideas` read-only. All other tools mutate data. Do not promise mutation
+Mark `find_tasks`, `get_task_tags` and `get_girlfriend_ideas` read-only. All other tools mutate data. Do not promise mutation
 idempotency or add automatic mutation retries. Tool descriptions should explain
 their scope, especially the all-expired operation. Use valid MCP input schemas
 and preserve `false` and `null` filter values. Return backend JSON as structured
@@ -122,12 +123,41 @@ Use its returned `textLine` values as the actual inserted Markdown.
 
 ## Voice behavior and task selection
 
+- Before each new `create_tasks` batch, call `get_task_tags` and reuse offered
+  tags by meaning, rather than copying a spoken label into a new tag. For
+  example, "con etiqueta urgente" uses `important`, including when an old
+  note already contains the legacy `urgente` alias. If the catalog offers
+  `car`, prefer it for "etiqueta coche". Only introduce a distinct new tag
+  if explicitly requested and no offered tag fits. Do not invent tags for
+  ordinary unclassified capture.
+- The canonical meanings are `important` for urgent/important/critical/ASAP,
+  `blocker` for a task that blocks other work (prefer explicit blocker language),
+  `bl` only for an explicit backlog request, `morning` for an explicit morning
+  period and `work` for stated professional/work context. A task being blocked
+  is not itself necessarily a blocker. Bare Spanish "mañana" meaning tomorrow
+  is a date, not a `morning` tag. Do not infer `bl` from a missing date; explicit
+  backlog capture omits date. MCP creation validation rejects dated backlog tasks.
+  The catalog hides out-of-scope size, internal and daily-note tag families;
+  do not advertise them as creation choices. The backend canonicalizes common
+  aliases as a fallback while preserving custom tags and other HTTP clients.
+  Use the catalog's fresh `taskDate` and `timezone` to resolve creation dates.
+
 - Plans involving the user's girlfriend/partner go to the dedicated
   `add_girlfriend_ideas` tool, rather than the general ideas note. Choose the
   category by the intent: `restaurant` for a dining venue, `activity` for a shared
   activity or local place/event (painting classes, an upcoming local music
   festival, a new bowling alley), `travel` for a trip/destination, and `other`
-  only when none of those categories fits. Preserve the user's wording and
+  only when none of those categories fits. For new restaurant captures, retain
+  the venue name and meaningful identifying details rather than redundant intent
+  or category wording: "quiero visitar el restaurante maderas con mi novia"
+  becomes `{ "type": "restaurant", "items": ["Maderas"] }`. Keep official
+  names, accents and branch/location qualifiers intact; do not remove words
+  that belong to the actual name, translate it or invent details. If no name is
+  given, keep the identifying description. Other categories retain their action
+  and details. Reclassification must still use the exact existing title.
+  Include this rule in initialization instructions, the capture tool description
+  and the `items` field description. This is model guidance; the backend stores
+  the supplied text. Preserve the remaining user wording and
   group same-category ideas into one call. Split mixed categories into separate
   calls. Clear requests need no routine confirmation or preliminary search.
 - Use `get_girlfriend_ideas` for requests such as "which restaurants do we want
